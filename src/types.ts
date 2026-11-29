@@ -1,0 +1,97 @@
+export type ProviderId =
+  | 'stripe'
+  | 'github'
+  | 'shopify'
+  | 'slack'
+  | 'svix'
+  | 'clerk'
+  | 'resend'
+  | 'linear'
+  | 'twilio'
+  | 'discord';
+
+export type CanonicalProviderId =
+  | 'stripe'
+  | 'github'
+  | 'shopify'
+  | 'slack'
+  | 'svix'
+  | 'linear'
+  | 'twilio'
+  | 'discord';
+
+export type HeaderInput =
+  | Headers
+  | Record<string, string | string[] | undefined>;
+
+export interface SignOptions {
+  /** Signing secret (or 32-byte hex Ed25519 private key for Discord). */
+  secret: string;
+  /** Unix timestamp in seconds (defaults to current time). */
+  timestamp?: number;
+  /** Optional webhook/delivery ID (e.g. Svix msg_id or GitHub delivery UUID). */
+  id?: string;
+  /** Optional event name/topic header (e.g. GitHub X-GitHub-Event, Shopify X-Shopify-Topic). */
+  event?: string;
+  /** Target URL (required for Twilio signature computation). */
+  url?: string;
+  /** Extra secrets to append as additional signatures (e.g. Stripe/Svix key rotation). */
+  additionalSecrets?: string[];
+  /** Optional shop domain for Shopify webhooks. */
+  shopDomain?: string;
+}
+
+export interface SignedWebhook {
+  provider: CanonicalProviderId;
+  headers: Record<string, string>;
+  body: string;
+  timestamp: number;
+  id?: string;
+}
+
+export interface VerifyOptions {
+  /** Signing secret (or array of secrets for zero-downtime key rotation; hex public key for Discord). */
+  secret: string | string[];
+  /** Replay protection window in seconds (default: 300; set 0 to disable timestamp checks). */
+  toleranceSeconds?: number;
+  /** Reference current Unix timestamp in seconds (for deterministic tests). */
+  now?: number;
+  /** Target URL (required for Twilio signature verification). */
+  url?: string;
+}
+
+export type VerifyFailureCode =
+  | 'MISSING_SIGNATURE'
+  | 'MISSING_TIMESTAMP'
+  | 'INVALID_SIGNATURE_FORMAT'
+  | 'INVALID_TIMESTAMP'
+  | 'TIMESTAMP_EXPIRED'
+  | 'TIMESTAMP_FUTURE'
+  | 'SIGNATURE_MISMATCH'
+  | 'MISSING_URL'
+  | 'MISSING_ID'
+  | 'INVALID_KEY';
+
+export interface VerifyResult {
+  valid: boolean;
+  provider: CanonicalProviderId;
+  code?: VerifyFailureCode;
+  reason?: string;
+  timestamp?: number;
+  matchedSecretIndex?: number;
+}
+
+export interface ProviderAdapter {
+  readonly id: CanonicalProviderId;
+  readonly aliases: readonly ProviderId[];
+  readonly displayName: string;
+  readonly signatureHeader: string;
+  readonly supportsTimestamp: boolean;
+  readonly defaultToleranceSeconds: number;
+  sign(payload: string | Uint8Array, options: SignOptions): Promise<SignedWebhook>;
+  verify(
+    payload: string | Uint8Array,
+    headers: HeaderInput,
+    options: VerifyOptions
+  ): Promise<VerifyResult>;
+}

@@ -1,0 +1,35 @@
+{
+  "name": "hookspec",
+  "version": "1.0.0",
+  "description": "Zero-dependency offline webhook signer, multi-provider verifier, chaos simulator, and CI test harness.",
+  "keywords": ["webhook","webhooks","stripe","github","shopify","slack","svix","clerk","linear","twilio","discord","hmac","ed25519","testing","chaos","cli","zero-dependencies"],
+  "homepage": "https://github.com/seedfunded/hookspec#readme",
+  "bugs": { "url": "https://github.com/seedfunded/hookspec/issues" },
+  "repository": { "type": "git", "url": "git+https://github.com/seedfunded/hookspec.git" },
+  "license": "MIT",
+  "author": "Shahriyar",
+  "type": "module",
+  "main": "./dist/cjs/index.cjs",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "bin": { "hookspec": "./dist/esm/cli.js" },
+  "exports": {
+    ".": { "types": "./dist/esm/index.d.ts", "import": "./dist/esm/index.js", "require": "./dist/cjs/index.cjs" },
+    "./chaos": { "types": "./dist/esm/chaos/index.d.ts", "import": "./dist/esm/chaos/index.js", "require": "./dist/cjs/index.cjs" },
+    "./fixtures": { "types": "./dist/esm/fixtures/index.d.ts", "import": "./dist/esm/fixtures/index.js", "require": "./dist/cjs/index.cjs" }
+  },
+  "files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
+  "engines": { "node": ">=20.0.0" },
+  "scripts": {
+    "build:esm": "tsc -p tsconfig.json",
+    "build:cjs": "tsc -p tsconfig.cjs.json && node scripts/fix-cjs.mjs",
+    "build": "npm run build:esm && npm run build:cjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test dist/esm/test/*.test.js"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}
