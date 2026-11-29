@@ -1,0 +1,8 @@
+dist/esm/test/
+src/
+scripts/
+examples/
+.github/
+tsconfig*.json
+*.tgz
+fixtures-recorded/

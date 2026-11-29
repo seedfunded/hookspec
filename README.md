@@ -78,6 +78,20 @@ export async function POST(request: Request) {
     junit: hookspec-junit.xml
 ~~~
 
+## Benchmarks
+
+Measured with `node scripts/bench.mjs` (2,000 verifications per provider, Node v26.13.1, Apple M5):
+
+| Provider | Throughput | Time (2,000 verifications) |
+| :--- | :--- | :--- |
+| **Linear** | 99,547 ops/sec | 20.1ms |
+| **Slack** | 81,136 ops/sec | 24.6ms |
+| **Shopify** | 79,424 ops/sec | 25.2ms |
+| **GitHub** | 77,647 ops/sec | 25.8ms |
+| **Svix / Clerk / Resend** | 70,456 ops/sec | 28.4ms |
+| **Twilio** | 68,960 ops/sec | 29.0ms |
+| **Stripe** | 42,332 ops/sec | 47.2ms |
+
 ## License
 
-MIT © 2026  ([@seedfunded](https://github.com/seedfunded))
+MIT © 2026 ([@seedfunded](https://github.com/seedfunded))

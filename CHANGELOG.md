@@ -2,6 +2,17 @@
 
 All notable changes to `hookspec` will be documented in this file.
 
+## [1.0.1] - 2026-11-29
+
+### Changed
+- Excluded compiled test files (`dist/esm/test/`) from the published npm tarball via `.npmignore` for a smaller install footprint.
+- Added reproducible verification benchmark results (42k–99k ops/sec across 7 HMAC providers) and CI status badge to `README.md`.
+
+### Added
+- Multi-byte UTF-8 and emoji payload verification tests across all HMAC providers.
+- Twilio JSON webhook `bodySHA256` integrity test coverage.
+- CommonJS `require('hookspec')` runtime parity test.
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

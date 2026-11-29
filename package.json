@@ -1,25 +1,70 @@
 {
   "name": "hookspec",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zero-dependency offline webhook signer, multi-provider verifier, chaos simulator, and CI test harness.",
-  "keywords": ["webhook","webhooks","stripe","github","shopify","slack","svix","clerk","linear","twilio","discord","hmac","ed25519","testing","chaos","cli","zero-dependencies"],
+  "keywords": [
+    "webhook",
+    "webhooks",
+    "stripe",
+    "github",
+    "shopify",
+    "slack",
+    "svix",
+    "clerk",
+    "linear",
+    "twilio",
+    "discord",
+    "hmac",
+    "ed25519",
+    "testing",
+    "chaos",
+    "cli",
+    "zero-dependencies"
+  ],
   "homepage": "https://github.com/seedfunded/hookspec#readme",
-  "bugs": { "url": "https://github.com/seedfunded/hookspec/issues" },
-  "repository": { "type": "git", "url": "git+https://github.com/seedfunded/hookspec.git" },
+  "bugs": {
+    "url": "https://github.com/seedfunded/hookspec/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seedfunded/hookspec.git"
+  },
   "license": "MIT",
   "author": "Shahriyar",
   "type": "module",
   "main": "./dist/cjs/index.cjs",
   "module": "./dist/esm/index.js",
   "types": "./dist/esm/index.d.ts",
-  "bin": { "hookspec": "./dist/esm/cli.js" },
-  "exports": {
-    ".": { "types": "./dist/esm/index.d.ts", "import": "./dist/esm/index.js", "require": "./dist/cjs/index.cjs" },
-    "./chaos": { "types": "./dist/esm/chaos/index.d.ts", "import": "./dist/esm/chaos/index.js", "require": "./dist/cjs/index.cjs" },
-    "./fixtures": { "types": "./dist/esm/fixtures/index.d.ts", "import": "./dist/esm/fixtures/index.js", "require": "./dist/cjs/index.cjs" }
+  "bin": {
+    "hookspec": "./dist/esm/cli.js"
   },
-  "files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
-  "engines": { "node": ">=20.0.0" },
+  "exports": {
+    ".": {
+      "types": "./dist/esm/index.d.ts",
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.cjs"
+    },
+    "./chaos": {
+      "types": "./dist/esm/chaos/index.d.ts",
+      "import": "./dist/esm/chaos/index.js",
+      "require": "./dist/cjs/index.cjs"
+    },
+    "./fixtures": {
+      "types": "./dist/esm/fixtures/index.d.ts",
+      "import": "./dist/esm/fixtures/index.js",
+      "require": "./dist/cjs/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/esm/test/**",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "build:esm": "tsc -p tsconfig.json",
     "build:cjs": "tsc -p tsconfig.cjs.json && node scripts/fix-cjs.mjs",
