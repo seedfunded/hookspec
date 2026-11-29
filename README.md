@@ -80,4 +80,4 @@ export async function POST(request: Request) {
 
 ## License
 
-MIT © 2026 Shahriyar ([@seedfunded](https://github.com/seedfunded))
+MIT © 2026  ([@seedfunded](https://github.com/seedfunded))
