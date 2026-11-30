@@ -1,12 +1,17 @@
+import { getHeader, normalizeHeaders } from '../crypto.js';
 import { discordProvider } from './discord.js';
 import { githubProvider } from './github.js';
+import { gitlabProvider } from './gitlab.js';
+import { lemonSqueezyProvider } from './lemonsqueezy.js';
 import { linearProvider } from './linear.js';
+import { paddleProvider } from './paddle.js';
 import { shopifyProvider } from './shopify.js';
 import { slackProvider } from './slack.js';
 import { stripeProvider } from './stripe.js';
 import { svixProvider } from './svix.js';
 import { twilioProvider } from './twilio.js';
-import type { CanonicalProviderId, ProviderAdapter, ProviderId } from '../types.js';
+import { vercelProvider } from './vercel.js';
+import type { CanonicalProviderId, HeaderInput, ProviderAdapter, ProviderId } from '../types.js';
 
 export const PROVIDERS: Record<CanonicalProviderId, ProviderAdapter> = {
   stripe: stripeProvider,
@@ -17,6 +22,10 @@ export const PROVIDERS: Record<CanonicalProviderId, ProviderAdapter> = {
   linear: linearProvider,
   twilio: twilioProvider,
   discord: discordProvider,
+  paddle: paddleProvider,
+  lemonsqueezy: lemonSqueezyProvider,
+  vercel: vercelProvider,
+  gitlab: gitlabProvider,
 };
 
 const ALIAS_MAP = new Map<string, ProviderAdapter>();
@@ -39,6 +48,27 @@ export function listProviders(): ProviderAdapter[] {
   return Object.values(PROVIDERS);
 }
 
+/**
+ * Automatically detects the canonical webhook provider from raw HTTP headers.
+ * Returns null if no recognized provider signature header is present.
+ */
+export function detectProvider(headers: HeaderInput): CanonicalProviderId | null {
+  const map = normalizeHeaders(headers);
+  if (getHeader(map, 'stripe-signature')) return 'stripe';
+  if (getHeader(map, 'paddle-signature')) return 'paddle';
+  if (getHeader(map, 'x-hub-signature-256')) return 'github';
+  if (getHeader(map, 'x-shopify-hmac-sha256')) return 'shopify';
+  if (getHeader(map, 'x-slack-signature')) return 'slack';
+  if (getHeader(map, 'svix-signature') || getHeader(map, 'webhook-signature')) return 'svix';
+  if (getHeader(map, 'linear-signature')) return 'linear';
+  if (getHeader(map, 'x-twilio-signature')) return 'twilio';
+  if (getHeader(map, 'x-signature-ed25519')) return 'discord';
+  if (getHeader(map, 'x-vercel-signature')) return 'vercel';
+  if (getHeader(map, 'x-gitlab-token')) return 'gitlab';
+  if (getHeader(map, 'x-signature')) return 'lemonsqueezy';
+  return null;
+}
+
 export {
   stripeProvider,
   githubProvider,
@@ -48,4 +78,8 @@ export {
   linearProvider,
   twilioProvider,
   discordProvider,
+  paddleProvider,
+  lemonSqueezyProvider,
+  vercelProvider,
+  gitlabProvider,
 };

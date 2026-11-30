@@ -11,11 +11,15 @@ Built purely on the Web Crypto API (`crypto.subtle`), so the SDK runs identicall
 | Provider | Aliases | Signature Scheme | Replay Window |
 | :--- | :--- | :--- | :--- |
 | **Stripe** | `stripe` | `Stripe-Signature: t=...,v1=...` (HMAC-SHA256, multi-sig) | Yes (300s default) |
+| **Paddle Billing** | `paddle` | `Paddle-Signature: ts=...;h1=...` (HMAC-SHA256, multi-sig) | Yes (300s default) |
+| **Lemon Squeezy** | `lemonsqueezy` | `X-Signature` (HMAC-SHA256) + `X-Event-Name` | No |
 | **GitHub** | `github` | `X-Hub-Signature-256: sha256=...` (HMAC-SHA256) | No |
+| **GitLab** | `gitlab` | `X-Gitlab-Token` (constant-time token) | No |
 | **Shopify** | `shopify` | `X-Shopify-Hmac-Sha256` (Base64 HMAC-SHA256) | No |
 | **Slack** | `slack` | `X-Slack-Signature: v0=...` + `X-Slack-Request-Timestamp` | Yes (300s default) |
-| **Svix** | `svix`, `clerk`, `resend` | `svix-signature: v1,<base64>` + `webhook-*` Standard Webhooks | Yes (300s default) |
+| **Svix / Standard** | `svix`, `clerk`, `resend`, `standard`, `polar` | `svix-signature: v1,<base64>` + `webhook-*` Standard Webhooks | Yes (300s default) |
 | **Linear** | `linear` | `Linear-Signature` (HMAC-SHA256 + optional `webhookTimestamp`) | Optional |
+| **Vercel** | `vercel` | `x-vercel-signature` (HMAC-SHA1) | No |
 | **Twilio** | `twilio` | `X-Twilio-Signature` (HMAC-SHA1 over URL + sorted params / `bodySHA256`) | No |
 | **Discord** | `discord` | `X-Signature-Ed25519` + `X-Signature-Timestamp` (Ed25519) | Optional |
 
@@ -78,19 +82,49 @@ export async function POST(request: Request) {
     junit: hookspec-junit.xml
 ~~~
 
+## Idempotency Guard & Auto-Detection
+
+~~~ts
+import { createIdempotencyGuard, detectProvider, verifyWebRequest } from 'hookspec';
+
+const guard = createIdempotencyGuard({ ttlSeconds: 86_400 });
+
+export async function POST(request: Request) {
+  const provider = detectProvider(request.headers);
+  if (!provider) return Response.json({ error: 'Unknown provider' }, { status: 400 });
+
+  const verified = await verifyWebRequest(provider, request, {
+    secret: process.env.WEBHOOK_SECRET!,
+  });
+  if (!verified.valid) return Response.json({ error: verified.code }, { status: 400 });
+
+  const event = JSON.parse(verified.rawBody) as { id: string };
+  const outcome = await guard.run(event.id, async () => {
+    // Runs at most once even under simultaneous duplicate webhook retries
+    return { processed: true };
+  });
+
+  return Response.json({ received: true, duplicate: outcome.duplicate });
+}
+~~~
+
 ## Benchmarks
 
 Measured with `node scripts/bench.mjs` (2,000 verifications per provider, Node v26.13.1, Apple M5):
 
 | Provider | Throughput | Time (2,000 verifications) |
 | :--- | :--- | :--- |
-| **Linear** | 99,547 ops/sec | 20.1ms |
-| **Slack** | 81,136 ops/sec | 24.6ms |
-| **Shopify** | 79,424 ops/sec | 25.2ms |
-| **GitHub** | 77,647 ops/sec | 25.8ms |
-| **Svix / Clerk / Resend** | 70,456 ops/sec | 28.4ms |
-| **Twilio** | 68,960 ops/sec | 29.0ms |
-| **Stripe** | 42,332 ops/sec | 47.2ms |
+| **GitLab** | 1,421,758 ops/sec | 1.4ms |
+| **Vercel** | 89,926 ops/sec | 22.2ms |
+| **Linear** | 87,638 ops/sec | 22.8ms |
+| **Shopify** | 77,071 ops/sec | 26.0ms |
+| **Paddle Billing** | 73,413 ops/sec | 27.2ms |
+| **Slack** | 71,721 ops/sec | 27.9ms |
+| **GitHub** | 68,505 ops/sec | 29.2ms |
+| **Lemon Squeezy** | 68,360 ops/sec | 29.3ms |
+| **Svix / Clerk / Resend / Polar** | 67,033 ops/sec | 29.8ms |
+| **Twilio** | 66,478 ops/sec | 30.1ms |
+| **Stripe** | 49,128 ops/sec | 40.7ms |
 
 ## License
 

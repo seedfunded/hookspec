@@ -7,7 +7,7 @@ branding:
 
 inputs:
   provider:
-    description: 'Webhook provider (stripe, github, shopify, slack, svix, clerk, resend, linear, twilio, discord)'
+    description: 'Webhook provider (stripe, github, shopify, slack, svix, clerk, resend, standard, polar, linear, twilio, discord, paddle, lemonsqueezy, vercel, gitlab)'
     required: true
   url:
     description: 'Target webhook endpoint URL'
@@ -21,6 +21,10 @@ inputs:
     default: ''
   scenarios:
     description: 'Comma-separated chaos scenarios (default: all)'
+    required: false
+    default: ''
+  max-latency:
+    description: 'Optional maximum handler latency in milliseconds (e.g. 3000 for Slack/Discord)'
     required: false
     default: ''
   junit:
@@ -40,6 +44,9 @@ runs:
         fi
         if [ -n "${{ inputs.scenarios }}" ]; then
           ARGS+=("--scenarios" "${{ inputs.scenarios }}")
+        fi
+        if [ -n "${{ inputs.max-latency }}" ]; then
+          ARGS+=("--max-latency" "${{ inputs.max-latency }}")
         fi
         if [ -n "${{ inputs.junit }}" ]; then
           ARGS+=("--junit" "${{ inputs.junit }}")

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
   createWebhookFixture,
+  detectProvider,
   formatChaosJUnitXml,
   formatChaosReport,
   generateEd25519KeyPair,
@@ -14,7 +15,7 @@ import {
 import type { ChaosScenario } from './chaos/index.js';
 import { replayFixtures, startRecorder } from './recorder/index.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 function printHelp(): void {
   console.log([
@@ -124,13 +125,18 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
   }
 
   if (cmd === 'verify') {
-    const provider = positionals[1];
+    const providerArg = positionals[1];
     const secret = flag(flags, 'secret');
     const body = loadBody(flag(flags, 'data'));
-    if (!provider || !secret || body === undefined) {
-      throw new Error('Usage: hookspec verify <provider> --secret <key> --data <json|@file> --header "K: V"');
+    if (!providerArg || !secret || body === undefined) {
+      throw new Error('Usage: hookspec verify <provider|auto> --secret <key> --data <json|@file> --header "K: V"');
     }
-    const res = await verifyWebhook(provider, body, headersFromFlags(flags), {
+    const hdrs = headersFromFlags(flags);
+    const resolvedProvider = providerArg === 'auto' ? detectProvider(hdrs) : providerArg;
+    if (!resolvedProvider) {
+      throw new Error('Could not auto-detect webhook provider from the supplied --header values.');
+    }
+    const res = await verifyWebhook(resolvedProvider, body, hdrs, {
       secret,
       url: flag(flags, 'url'),
       toleranceSeconds: flag(flags, 'tolerance') ? Number(flag(flags, 'tolerance')) : undefined,
@@ -176,6 +182,8 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
       throw new Error('Usage: hookspec chaos <provider> --url <url> --secret <key>');
     }
     const scenariosRaw = flag(flags, 'scenarios');
+    const maxLatencyRaw = flag(flags, 'max-latency');
+    const concurrencyRaw = flag(flags, 'concurrency');
     const report = await runChaosSuite({
       provider,
       url,
@@ -184,6 +192,8 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
       body: loadBody(flag(flags, 'data')),
       headers: headersFromFlags(flags),
       scenarios: scenariosRaw ? (scenariosRaw.split(',').map((s) => s.trim()) as ChaosScenario[]) : undefined,
+      maxLatencyMs: maxLatencyRaw !== undefined ? Number(maxLatencyRaw) : undefined,
+      concurrency: concurrencyRaw !== undefined ? Number(concurrencyRaw) : undefined,
     });
     const junit = flag(flags, 'junit');
     if (junit) writeFileSync(junit, formatChaosJUnitXml(report) + '\n', 'utf8');

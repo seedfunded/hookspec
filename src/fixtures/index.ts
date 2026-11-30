@@ -256,6 +256,120 @@ const FIXTURES: Record<CanonicalProviderId, Record<string, FixtureFactory>> = {
       }),
     }),
   },
+  paddle: {
+    'transaction.completed': ({ id, timestamp }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        event_id: `evt_${id}`,
+        event_type: 'transaction.completed',
+        occurred_at: new Date(timestamp * 1000).toISOString(),
+        notification_id: `ntf_${id}`,
+        data: {
+          id: `txn_${id}`,
+          status: 'completed',
+          currency_code: 'USD',
+          details: { totals: { total: '4900' } },
+        },
+      }),
+    }),
+    'subscription.activated': ({ id, timestamp }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        event_id: `evt_${id}`,
+        event_type: 'subscription.activated',
+        occurred_at: new Date(timestamp * 1000).toISOString(),
+        notification_id: `ntf_${id}`,
+        data: {
+          id: `sub_${id}`,
+          status: 'active',
+          currency_code: 'USD',
+        },
+      }),
+    }),
+  },
+  lemonsqueezy: {
+    order_created: ({ id, timestamp }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        meta: { event_name: 'order_created', test_mode: true },
+        data: {
+          type: 'orders',
+          id: id.slice(0, 8),
+          attributes: {
+            status: 'paid',
+            total: 2900,
+            currency: 'USD',
+            created_at: new Date(timestamp * 1000).toISOString(),
+          },
+        },
+      }),
+    }),
+    subscription_created: ({ id, timestamp }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        meta: { event_name: 'subscription_created', test_mode: true },
+        data: {
+          type: 'subscriptions',
+          id: id.slice(0, 8),
+          attributes: {
+            status: 'active',
+            created_at: new Date(timestamp * 1000).toISOString(),
+          },
+        },
+      }),
+    }),
+  },
+  vercel: {
+    'deployment.succeeded': ({ id, timestamp }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        id: `uev_${id}`,
+        type: 'deployment.succeeded',
+        createdAt: timestamp * 1000,
+        payload: {
+          deployment: { id: `dpl_${id}`, url: 'demo-app.vercel.app' },
+          target: 'production',
+        },
+      }),
+    }),
+    'deployment.error': ({ id, timestamp }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        id: `uev_${id}`,
+        type: 'deployment.error',
+        createdAt: timestamp * 1000,
+        payload: {
+          deployment: { id: `dpl_${id}`, url: 'demo-app.vercel.app' },
+          target: 'preview',
+          errorMessage: 'Build exited with code 1',
+        },
+      }),
+    }),
+  },
+  gitlab: {
+    'Push Hook': ({ id }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        object_kind: 'push',
+        event_name: 'push',
+        ref: 'refs/heads/main',
+        checkout_sha: id.padEnd(40, 'b').slice(0, 40),
+        project: { id: 101, path_with_namespace: 'acme/webhook-demo' },
+      }),
+    }),
+    'Merge Request Hook': ({ id }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        object_kind: 'merge_request',
+        event_type: 'merge_request',
+        object_attributes: {
+          id: Number.parseInt(id.slice(0, 5), 16) || 77,
+          state: 'opened',
+          action: 'open',
+        },
+      }),
+    }),
+  },
 };
 
 export function listEvents(provider: ProviderId | string): string[] {

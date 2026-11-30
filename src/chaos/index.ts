@@ -11,6 +11,7 @@ export type ChaosScenario =
   | 'missing-signature'
   | 'expired-timestamp'
   | 'duplicate'
+  | 'concurrent-duplicate'
   | 'out-of-order'
   | 'retry-backoff';
 
@@ -22,6 +23,7 @@ export const DEFAULT_CHAOS_SCENARIOS: readonly ChaosScenario[] = [
   'missing-signature',
   'expired-timestamp',
   'duplicate',
+  'concurrent-duplicate',
   'out-of-order',
 ];
 
@@ -35,8 +37,12 @@ export interface ChaosConfig {
   scenarios?: ChaosScenario[];
   /** Milliseconds before an individual HTTP request times out (default: 10000). */
   timeoutMs?: number;
+  /** Optional latency SLA ceiling in ms for valid deliveries (e.g. 3000 for Slack/Discord). */
+  maxLatencyMs?: number;
   /** Seconds in the past for expired-timestamp scenario (default: 3600). */
   expiredAgeSeconds?: number;
+  /** Number of simultaneous deliveries for concurrent-duplicate scenario (default: 3). */
+  concurrency?: number;
   /** Custom fetch implementation for testing. */
   fetchFn?: typeof fetch;
 }
@@ -121,6 +127,7 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
   const fetchFn = config.fetchFn ?? globalThis.fetch;
   const timeoutMs = config.timeoutMs ?? 10_000;
   const expiredAge = config.expiredAgeSeconds ?? 3600;
+  const concurrency = Math.max(2, config.concurrency ?? 3);
   const scenarios = config.scenarios ?? [...DEFAULT_CHAOS_SCENARIOS];
   const suiteStart = Date.now();
   const results: ChaosScenarioResult[] = [];
@@ -155,6 +162,18 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
         continue;
       }
 
+      if (scenario === 'tampered-body' && adapter.id === 'gitlab') {
+        results.push({
+          scenario,
+          passed: true,
+          skipped: true,
+          expected: 'Skipped (GitLab uses static X-Gitlab-Token, not body HMAC)',
+          actual: 'Skipped',
+          durationMs: Date.now() - start,
+        });
+        continue;
+      }
+
       if (scenario === 'valid') {
         const { body, event, id } = makePayload();
         const signed = await adapter.sign(body, {
@@ -165,13 +184,18 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
         });
         const mergedHeaders = { ...signed.headers, ...config.headers };
         const { status } = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
+        const elapsed = Date.now() - start;
+        const latencyOk = config.maxLatencyMs === undefined || elapsed <= config.maxLatencyMs;
         results.push({
           scenario,
-          passed: is2xx(status),
+          passed: is2xx(status) && latencyOk,
           statusCode: status,
-          expected: 'HTTP 2xx',
-          actual: `HTTP ${status}`,
-          durationMs: Date.now() - start,
+          expected:
+            config.maxLatencyMs !== undefined
+              ? `HTTP 2xx within ${config.maxLatencyMs}ms`
+              : 'HTTP 2xx',
+          actual: `HTTP ${status} (${elapsed}ms)`,
+          durationMs: elapsed,
         });
       } else if (scenario === 'invalid-signature') {
         const { body, event, id } = makePayload();
@@ -295,8 +319,33 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
           passed: ok,
           statusCode: second.status,
           attempts: 2,
-          expected: 'HTTP 2xx on both deliveries (idempotent)',
+          expected: 'HTTP 2xx on both sequential deliveries (idempotent)',
           actual: `1st: HTTP ${first.status}, 2nd: HTTP ${second.status}`,
+          durationMs: Date.now() - start,
+        });
+      } else if (scenario === 'concurrent-duplicate') {
+        const { body, event, id } = makePayload();
+        const signed = await adapter.sign(body, {
+          secret: config.secret,
+          event,
+          id,
+          url: config.url,
+        });
+        const mergedHeaders = { ...signed.headers, ...config.headers };
+        const responses = await Promise.all(
+          Array.from({ length: concurrency }, () =>
+            sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs)
+          )
+        );
+        const statuses = responses.map((r) => r.status);
+        const ok = statuses.every(is2xx);
+        results.push({
+          scenario,
+          passed: ok,
+          statusCode: statuses[statuses.length - 1],
+          attempts: concurrency,
+          expected: `HTTP 2xx on all ${concurrency} simultaneous deliveries (race-safe)`,
+          actual: statuses.map((s) => `HTTP ${s}`).join(', '),
           durationMs: Date.now() - start,
         });
       } else if (scenario === 'out-of-order') {
@@ -418,7 +467,7 @@ export function formatChaosReport(report: ChaosSuiteReport, useColor = true): st
       : r.passed
         ? `${green}PASS${reset}`
         : `${red}FAIL${reset}`;
-    const name = r.scenario.padEnd(19, ' ');
+    const name = r.scenario.padEnd(21, ' ');
     const timing = `${dim}${r.durationMs}ms${reset}`;
     lines.push(`  ${badge}  ${name} ${r.actual} ${dim}(expected: ${r.expected})${reset} ${timing}`);
   }

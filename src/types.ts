@@ -6,9 +6,15 @@ export type ProviderId =
   | 'svix'
   | 'clerk'
   | 'resend'
+  | 'standard'
+  | 'polar'
   | 'linear'
   | 'twilio'
-  | 'discord';
+  | 'discord'
+  | 'paddle'
+  | 'lemonsqueezy'
+  | 'vercel'
+  | 'gitlab';
 
 export type CanonicalProviderId =
   | 'stripe'
@@ -18,7 +24,11 @@ export type CanonicalProviderId =
   | 'svix'
   | 'linear'
   | 'twilio'
-  | 'discord';
+  | 'discord'
+  | 'paddle'
+  | 'lemonsqueezy'
+  | 'vercel'
+  | 'gitlab';
 
 export type HeaderInput =
   | Headers
@@ -29,13 +39,13 @@ export interface SignOptions {
   secret: string;
   /** Unix timestamp in seconds (defaults to current time). */
   timestamp?: number;
-  /** Optional webhook/delivery ID (e.g. Svix msg_id or GitHub delivery UUID). */
+  /** Optional webhook/delivery ID (e.g. Svix msg_id or GitHub/GitLab delivery UUID). */
   id?: string;
-  /** Optional event name/topic header (e.g. GitHub X-GitHub-Event, Shopify X-Shopify-Topic). */
+  /** Optional event name/topic header (e.g. GitHub X-GitHub-Event, Shopify X-Shopify-Topic, Lemon Squeezy X-Event-Name). */
   event?: string;
   /** Target URL (required for Twilio signature computation). */
   url?: string;
-  /** Extra secrets to append as additional signatures (e.g. Stripe/Svix key rotation). */
+  /** Extra secrets to append as additional signatures (e.g. Stripe/Svix/Paddle key rotation). */
   additionalSecrets?: string[];
   /** Optional shop domain for Shopify webhooks. */
   shopDomain?: string;

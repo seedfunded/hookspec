@@ -24,18 +24,22 @@ async function benchProvider(provider, event, secret) {
   const elapsedMs = performance.now() - t0;
   const opsPerSec = Math.round((ITERATIONS / elapsedMs) * 1000);
   console.log(
-    `${provider.padEnd(10)} ${ITERATIONS} verifications in ${elapsedMs.toFixed(1)}ms (${opsPerSec.toLocaleString()} ops/sec)`
+    `${provider.padEnd(14)} ${ITERATIONS} verifications in ${elapsedMs.toFixed(1)}ms (${opsPerSec.toLocaleString()} ops/sec)`
   );
 }
 
 async function main() {
-  console.log(`hookspec benchmark (${ITERATIONS} iterations per provider, Node ${process.version})\n`);
+  console.log(`hookspec v1.1.0 benchmark (${ITERATIONS} iterations per provider, Node ${process.version})\n`);
   await benchProvider('stripe', 'payment_intent.succeeded', 'bench_stripe_key');
+  await benchProvider('paddle', 'transaction.completed', 'bench_paddle_key');
+  await benchProvider('lemonsqueezy', 'order_created', 'bench_ls_key');
   await benchProvider('github', 'push', 'bench_github_key');
+  await benchProvider('gitlab', 'Push Hook', 'bench_gitlab_token');
   await benchProvider('shopify', 'orders/create', 'bench_shopify_key');
   await benchProvider('slack', 'app_mention', 'bench_slack_key');
   await benchProvider('svix', 'user.created', 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw');
   await benchProvider('linear', 'Issue.create', 'bench_linear_key');
+  await benchProvider('vercel', 'deployment.succeeded', 'bench_vercel_key');
   await benchProvider('twilio', 'message.received', 'bench_twilio_key');
 }
 

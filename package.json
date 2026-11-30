@@ -1,6 +1,6 @@
 {
   "name": "hookspec",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Zero-dependency offline webhook signer, multi-provider verifier, chaos simulator, and CI test harness.",
   "keywords": [
     "webhook",
@@ -19,7 +19,12 @@
     "testing",
     "chaos",
     "cli",
-    "zero-dependencies"
+    "zero-dependencies",
+    "paddle",
+    "lemonsqueezy",
+    "vercel",
+    "gitlab",
+    "idempotency"
   ],
   "homepage": "https://github.com/seedfunded/hookspec#readme",
   "bugs": {
@@ -36,7 +41,7 @@
   "module": "./dist/esm/index.js",
   "types": "./dist/esm/index.d.ts",
   "bin": {
-    "hookspec": "./dist/esm/cli.js"
+    "hookspec": "dist/esm/cli.js"
   },
   "exports": {
     ".": {

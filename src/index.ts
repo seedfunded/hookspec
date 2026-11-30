@@ -1,4 +1,4 @@
-import { getProvider, listProviders } from './providers/index.js';
+import { getProvider } from './providers/index.js';
 import type {
   HeaderInput,
   ProviderId,
@@ -25,8 +25,10 @@ export async function verifyWebhook(
   return getProvider(provider).verify(payload, headers, options);
 }
 
-export { getProvider, listProviders } from './providers/index.js';
 export {
+  detectProvider,
+  getProvider,
+  listProviders,
   stripeProvider,
   githubProvider,
   shopifyProvider,
@@ -35,11 +37,25 @@ export {
   linearProvider,
   twilioProvider,
   discordProvider,
+  paddleProvider,
+  lemonSqueezyProvider,
+  vercelProvider,
+  gitlabProvider,
 } from './providers/index.js';
 export { createWebhookFixture, listEvents } from './fixtures/index.js';
 export type { FixtureOptions, FixtureResult } from './fixtures/index.js';
 export { verifyWebRequest, verifyNodeRequest } from './adapters/index.js';
 export type { NodeLikeRequest, VerifiedWebRequest } from './adapters/index.js';
+export {
+  createIdempotencyGuard,
+  MemoryIdempotencyStore,
+} from './idempotency/index.js';
+export type {
+  IdempotencyGuard,
+  IdempotencyGuardOptions,
+  IdempotencyRunResult,
+  IdempotencyStore,
+} from './idempotency/index.js';
 export {
   generateEd25519KeyPair,
   timingSafeEqual,
