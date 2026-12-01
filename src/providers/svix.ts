@@ -26,8 +26,8 @@ function decodeSvixSecret(secret: string): Uint8Array {
 
 export const svixProvider: ProviderAdapter = {
   id: 'svix',
-  aliases: ['svix', 'clerk', 'resend', 'standard', 'polar'],
-  displayName: 'Svix / Standard Webhooks (Clerk, Resend, Polar)',
+  aliases: ['svix', 'clerk', 'resend'],
+  displayName: 'Svix (Clerk, Resend)',
   signatureHeader: 'svix-signature',
   supportsTimestamp: true,
   defaultToleranceSeconds: 300,

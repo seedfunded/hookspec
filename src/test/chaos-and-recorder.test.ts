@@ -66,9 +66,9 @@ describe('hookspec — Chaos Suite & Record/Replay integration', () => {
         const report = await runChaosSuite({ provider: 'stripe', url, secret });
         assert.equal(report.passed, true, formatChaosReport(report, false));
         assert.equal(report.failedCount, 0);
-        assert.equal(report.passedCount, 9);
+        assert.equal(report.passedCount, 10);
         assert.match(formatChaosReport(report, false), /PASSED/);
-        assert.match(formatChaosJUnitXml(report), /<testsuite name="hookspec\.stripe" tests="9" failures="0"/);
+        assert.match(formatChaosJUnitXml(report), /<testsuite name="hookspec\.stripe" tests="10" failures="0"/);
       }
     );
   });

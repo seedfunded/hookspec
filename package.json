@@ -1,6 +1,6 @@
 {
   "name": "hookspec",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Zero-dependency offline webhook signer, multi-provider verifier, chaos simulator, and CI test harness.",
   "keywords": [
     "webhook",
@@ -24,7 +24,11 @@
     "lemonsqueezy",
     "vercel",
     "gitlab",
-    "idempotency"
+    "idempotency",
+    "standard-webhooks",
+    "openai",
+    "supabase",
+    "polar"
   ],
   "homepage": "https://github.com/seedfunded/hookspec#readme",
   "bugs": {

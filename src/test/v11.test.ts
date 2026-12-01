@@ -13,8 +13,8 @@ import {
 } from '../index.js';
 
 describe('hookspec v1.1.0 — new providers, auto-detection, idempotency & race chaos', () => {
-  it('registers all 12 canonical providers', () => {
-    assert.equal(listProviders().length, 12);
+  it('registers all 13 canonical providers', () => {
+    assert.equal(listProviders().length, 13);
   });
 
   it('Paddle Billing: matches OpenSSL HMAC-SHA256 (ts:body), supports rotation & replay window', async () => {
@@ -91,21 +91,23 @@ describe('hookspec v1.1.0 — new providers, auto-detection, idempotency & race 
     assert.equal(bad.code, 'SIGNATURE_MISMATCH');
   });
 
-  it('Standard Webhooks aliases (standard, polar) resolve to svix', async () => {
+  it('Standard Webhooks aliases (standard, openai, supabase, polar) resolve to standard', async () => {
     const secret = 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw';
     const signed = await signWebhook('polar', '{"type":"order.paid"}', { secret, timestamp: 1700030000 });
     const ok = await verifyWebhook('standard', signed.body, signed.headers, { secret, now: 1700030010 });
     assert.equal(ok.valid, true);
-    assert.equal(ok.provider, 'svix');
+    assert.equal(ok.provider, 'standard');
+    assert.ok(signed.headers['webhook-signature']);
   });
 
-  it('detectProvider auto-detects all 12 providers from raw headers', async () => {
+  it('detectProvider auto-detects all 13 providers from raw headers', async () => {
     assert.equal(detectProvider({ 'Stripe-Signature': 't=1,v1=abc' }), 'stripe');
     assert.equal(detectProvider({ 'Paddle-Signature': 'ts=1;h1=abc' }), 'paddle');
     assert.equal(detectProvider({ 'X-Hub-Signature-256': 'sha256=abc' }), 'github');
     assert.equal(detectProvider({ 'X-Shopify-Hmac-Sha256': 'abc==' }), 'shopify');
     assert.equal(detectProvider({ 'X-Slack-Signature': 'v0=abc' }), 'slack');
-    assert.equal(detectProvider({ 'webhook-signature': 'v1,abc' }), 'svix');
+    assert.equal(detectProvider({ 'webhook-signature': 'v1,abc' }), 'standard');
+    assert.equal(detectProvider({ 'svix-signature': 'v1,abc' }), 'svix');
     assert.equal(detectProvider({ 'Linear-Signature': 'abc' }), 'linear');
     assert.equal(detectProvider({ 'X-Twilio-Signature': 'abc=' }), 'twilio');
     assert.equal(detectProvider({ 'X-Signature-Ed25519': 'abc' }), 'discord');

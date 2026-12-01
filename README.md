@@ -17,7 +17,8 @@ Built purely on the Web Crypto API (`crypto.subtle`), so the SDK runs identicall
 | **GitLab** | `gitlab` | `X-Gitlab-Token` (constant-time token) | No |
 | **Shopify** | `shopify` | `X-Shopify-Hmac-Sha256` (Base64 HMAC-SHA256) | No |
 | **Slack** | `slack` | `X-Slack-Signature: v0=...` + `X-Slack-Request-Timestamp` | Yes (300s default) |
-| **Svix / Standard** | `svix`, `clerk`, `resend`, `standard`, `polar` | `svix-signature: v1,<base64>` + `webhook-*` Standard Webhooks | Yes (300s default) |
+| **Svix** | `svix`, `clerk`, `resend` | `svix-signature: v1,<base64>` + `webhook-*` fallback | Yes (300s default) |
+| **Standard Webhooks** | `standard`, `openai`, `supabase`, `polar` | `webhook-signature: v1,<base64>` + `webhook-id`, `webhook-timestamp` | Yes (300s default) |
 | **Linear** | `linear` | `Linear-Signature` (HMAC-SHA256 + optional `webhookTimestamp`) | Optional |
 | **Vercel** | `vercel` | `x-vercel-signature` (HMAC-SHA1) | No |
 | **Twilio** | `twilio` | `X-Twilio-Signature` (HMAC-SHA1 over URL + sorted params / `bodySHA256`) | No |
@@ -55,19 +56,17 @@ npm install hookspec
 ~~~ts
 import { verifyWebRequest } from 'hookspec';
 
-export async function POST(request: Request) {
-  const result = await verifyWebRequest('stripe', request, {
-    secret: [process.env.STRIPE_WEBHOOK_SECRET!, process.env.STRIPE_WEBHOOK_SECRET_PREV!],
-    toleranceSeconds: 300,
-  });
+import { createWebhookHandler } from 'hookspec';
 
-  if (!result.valid) {
-    return Response.json({ error: result.code, reason: result.reason }, { status: 400 });
-  }
-
-  const event = JSON.parse(result.rawBody);
-  return Response.json({ received: true, id: event.id });
-}
+export const POST = createWebhookHandler<{ id: string; type: string }>({
+  provider: 'stripe',
+  secret: [process.env.STRIPE_WEBHOOK_SECRET!, process.env.STRIPE_WEBHOOK_SECRET_PREV!],
+  idempotency: true,
+  async onEvent({ payload }) {
+    // Verified, raw-body checked, and deduplicated against concurrent retries
+    return Response.json({ received: true, id: payload.id });
+  },
+});
 ~~~
 
 ## GitHub Action (CI Gate)

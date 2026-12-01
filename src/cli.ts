@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import {
   createWebhookFixture,
   detectProvider,
@@ -8,31 +8,35 @@ import {
   getProvider,
   listEvents,
   listProviders,
+  loadHookspecConfig,
   runChaosSuite,
+  runConfigTests,
   signWebhook,
   verifyWebhook,
 } from './index.js';
 import type { ChaosScenario } from './chaos/index.js';
 import { replayFixtures, startRecorder } from './recorder/index.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 function printHelp(): void {
   console.log([
     `hookspec v${VERSION} — Offline multi-provider webhook signer, verifier & chaos harness`,
     '',
     'Usage:',
+    '  hookspec init [--force]',
+    '  hookspec test [--config hookspec.config.json] [--json] [--junit <file>]',
     '  hookspec send <provider> [event] --url <url> --secret <key> [--data <json|@file>] [--header "K: V"]',
-    '  hookspec chaos <provider> --url <url> --secret <key> [--event <name>] [--scenarios a,b] [--json] [--junit <file>]',
+    '  hookspec chaos <provider> --url <url> --secret <key> [--event <name>] [--scenarios a,b] [--max-latency <ms>] [--json] [--junit <file>]',
     '  hookspec sign <provider> --secret <key> [--event <name>] [--data <json|@file>] [--url <url>] [--curl]',
-    '  hookspec verify <provider> --secret <key> --data <json|@file> --header "K: V" [--url <url>] [--tolerance <sec>]',
+    '  hookspec verify <provider|auto> --secret <key> --data <json|@file> --header "K: V" [--url <url>] [--tolerance <sec>]',
     '  hookspec record [--port 4040] [--out ./fixtures] [--forward <url>]',
     '  hookspec replay <file-or-dir> --url <url> [--resign <provider> --secret <key>]',
     '  hookspec list',
     '  hookspec keygen',
     '',
     'Providers:',
-    '  stripe, github, shopify, slack, svix (clerk, resend), linear, twilio, discord',
+    '  stripe, paddle, lemonsqueezy, github, gitlab, shopify, slack, svix (clerk, resend), standard (openai, supabase, polar), linear, vercel, twilio, discord',
   ].join('\n'));
 }
 
@@ -94,14 +98,75 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
   if (cmd === 'list') {
     for (const p of listProviders()) {
       const aliases = p.aliases.length > 1 ? ` (aliases: ${p.aliases.slice(1).join(', ')})` : '';
-      console.log(`${p.id.padEnd(10)} ${p.displayName}${aliases}`);
-      console.log(`           events: ${listEvents(p.id).join(', ')}`);
+      console.log(`${p.id.padEnd(13)} ${p.displayName}${aliases}`);
+      console.log(`              events: ${listEvents(p.id).join(', ')}`);
     }
     return;
   }
 
   if (cmd === 'keygen') {
     console.log(JSON.stringify(await generateEd25519KeyPair(), null, 2));
+    return;
+  }
+
+  if (cmd === 'init') {
+    const target = flag(flags, 'config') ?? 'hookspec.config.json';
+    if (existsSync(target) && !booleans.has('force')) {
+      throw new Error(`${target} already exists. Pass --force to overwrite.`);
+    }
+    const envVar = (name: string) => ['$', '{', name, '}'].join('');
+    const sample = {
+      endpoints: [
+        {
+          name: 'Stripe billing webhook',
+          provider: 'stripe',
+          url: 'http://127.0.0.1:3000/api/webhooks/stripe',
+          secret: envVar('MY_STRIPE_SIGNING_KEY'),
+          maxLatencyMs: 3000,
+        },
+        {
+          name: 'OpenAI / Standard Webhooks endpoint',
+          provider: 'openai',
+          url: 'http://127.0.0.1:3000/api/webhooks/openai',
+          secret: envVar('MY_OPENAI_SIGNING_KEY'),
+        },
+      ],
+    };
+    writeFileSync(target, JSON.stringify(sample, null, 2) + '\n', 'utf8');
+    console.log(`Created ${target}`);
+    return;
+  }
+
+  if (cmd === 'test') {
+    const configPath = flag(flags, 'config') ?? 'hookspec.config.json';
+    const config = loadHookspecConfig(configPath);
+    const runReport = await runConfigTests(config);
+
+    const junit = flag(flags, 'junit');
+    if (junit && runReport.reports.length > 0) {
+      const suites = runReport.reports
+        .map((r) => formatChaosJUnitXml(r.report).replace(/^<\?xml[^>]*>\n?/, ''))
+        .join('\n');
+      writeFileSync(
+        junit,
+        `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites>\n${suites}\n</testsuites>\n`,
+        'utf8'
+      );
+    }
+
+    if (booleans.has('json')) {
+      console.log(JSON.stringify(runReport, null, 2));
+    } else {
+      for (const entry of runReport.reports) {
+        console.log(`=== ${entry.name} ===`);
+        console.log(formatChaosReport(entry.report, process.stdout.isTTY));
+        console.log('');
+      }
+      console.log(
+        `Summary: ${runReport.passedEndpoints}/${runReport.totalEndpoints} endpoints passed (${runReport.durationMs}ms)`
+      );
+    }
+    if (!runReport.passed) process.exitCode = 1;
     return;
   }
 

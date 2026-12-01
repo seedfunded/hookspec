@@ -7,6 +7,8 @@ export type ProviderId =
   | 'clerk'
   | 'resend'
   | 'standard'
+  | 'openai'
+  | 'supabase'
   | 'polar'
   | 'linear'
   | 'twilio'
@@ -22,6 +24,7 @@ export type CanonicalProviderId =
   | 'shopify'
   | 'slack'
   | 'svix'
+  | 'standard'
   | 'linear'
   | 'twilio'
   | 'discord'
@@ -39,13 +42,13 @@ export interface SignOptions {
   secret: string;
   /** Unix timestamp in seconds (defaults to current time). */
   timestamp?: number;
-  /** Optional webhook/delivery ID (e.g. Svix msg_id or GitHub/GitLab delivery UUID). */
+  /** Optional webhook/delivery ID (e.g. Svix/Standard webhook-id or GitHub/GitLab delivery UUID). */
   id?: string;
   /** Optional event name/topic header (e.g. GitHub X-GitHub-Event, Shopify X-Shopify-Topic, Lemon Squeezy X-Event-Name). */
   event?: string;
   /** Target URL (required for Twilio signature computation). */
   url?: string;
-  /** Extra secrets to append as additional signatures (e.g. Stripe/Svix/Paddle key rotation). */
+  /** Extra secrets to append as additional signatures (e.g. Stripe/Svix/Standard/Paddle key rotation). */
   additionalSecrets?: string[];
   /** Optional shop domain for Shopify webhooks. */
   shopDomain?: string;

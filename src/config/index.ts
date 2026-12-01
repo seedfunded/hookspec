@@ -1,0 +1,115 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { runChaosSuite, type ChaosScenario, type ChaosSuiteReport } from '../chaos/index.js';
+import type { ProviderId } from '../types.js';
+
+export interface EndpointConfig {
+  name?: string;
+  provider: ProviderId | string;
+  url: string;
+  secret: string;
+  event?: string;
+  scenarios?: ChaosScenario[];
+  maxLatencyMs?: number;
+  concurrency?: number;
+  headers?: Record<string, string>;
+}
+
+export interface HookspecConfig {
+  endpoints: EndpointConfig[];
+}
+
+export interface ConfigRunReport {
+  passed: boolean;
+  totalEndpoints: number;
+  passedEndpoints: number;
+  failedEndpoints: number;
+  durationMs: number;
+  reports: Array<{ name: string; report: ChaosSuiteReport }>;
+}
+
+/**
+ * Expands `${ENV_VAR}` placeholders using `env` (defaults to `process.env`).
+ * Throws if a referenced variable is missing or empty so CI never runs with blank secrets.
+ */
+export function interpolateEnv(
+  value: string,
+  env: Record<string, string | undefined> = process.env
+): string {
+  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => {
+    const resolved = env[name];
+    if (!resolved || resolved.trim().length === 0) {
+      throw new Error(`Environment variable "${name}" referenced in hookspec config is not set or empty.`);
+    }
+    return resolved;
+  });
+}
+
+export function loadHookspecConfig(
+  configPath = 'hookspec.config.json',
+  env: Record<string, string | undefined> = process.env
+): HookspecConfig {
+  const fullPath = resolve(configPath);
+  if (!existsSync(fullPath)) {
+    throw new Error(`Config file not found: ${fullPath}. Run "hookspec init" to generate one.`);
+  }
+  const raw = JSON.parse(readFileSync(fullPath, 'utf8')) as HookspecConfig;
+  if (!Array.isArray(raw.endpoints) || raw.endpoints.length === 0) {
+    throw new Error(`Config file "${fullPath}" must define a non-empty "endpoints" array.`);
+  }
+
+  return {
+    endpoints: raw.endpoints.map((ep, idx) => {
+      if (!ep.provider || !ep.url || !ep.secret) {
+        throw new Error(`Endpoint #${idx + 1} in "${fullPath}" requires provider, url, and secret.`);
+      }
+      const headers: Record<string, string> | undefined = ep.headers
+        ? Object.fromEntries(
+            Object.entries(ep.headers).map(([k, v]) => [k, interpolateEnv(v, env)])
+          )
+        : undefined;
+      return {
+        ...ep,
+        url: interpolateEnv(ep.url, env),
+        secret: interpolateEnv(ep.secret, env),
+        headers,
+      };
+    }),
+  };
+}
+
+export async function runConfigTests(
+  config: HookspecConfig,
+  fetchFn?: typeof fetch
+): Promise<ConfigRunReport> {
+  const start = Date.now();
+  const reports: Array<{ name: string; report: ChaosSuiteReport }> = [];
+
+  for (const ep of config.endpoints) {
+    const report = await runChaosSuite({
+      provider: ep.provider,
+      url: ep.url,
+      secret: ep.secret,
+      event: ep.event,
+      scenarios: ep.scenarios,
+      maxLatencyMs: ep.maxLatencyMs,
+      concurrency: ep.concurrency,
+      headers: ep.headers,
+      fetchFn,
+    });
+    reports.push({
+      name: ep.name ?? `${ep.provider} (${ep.url})`,
+      report,
+    });
+  }
+
+  const failedEndpoints = reports.filter((r) => !r.report.passed).length;
+  return {
+    passed: failedEndpoints === 0,
+    totalEndpoints: reports.length,
+    passedEndpoints: reports.length - failedEndpoints,
+    failedEndpoints,
+    durationMs: Date.now() - start,
+    reports,
+  };
+}

@@ -240,3 +240,18 @@ export function randomId(prefix = ''): string {
   globalThis.crypto.getRandomValues(bytes);
   return `${prefix}${bytesToHex(bytes)}`;
 }
+
+/**
+ * Filters out empty or whitespace-only secrets so verification never fails open
+ * when an environment variable is unset (e.g. `process.env.WEBHOOK_SECRET ?? ""`).
+ */
+export function normalizeSecrets(secret: string | string[]): string[] {
+  const list = Array.isArray(secret) ? secret : [secret];
+  return list.filter((s) => typeof s === 'string' && s.trim().length > 0);
+}
+
+export function assertValidSignSecret(secret: string): void {
+  if (typeof secret !== 'string' || secret.trim().length === 0) {
+    throw new Error('Signing secret must be a non-empty string.');
+  }
+}

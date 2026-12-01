@@ -1,3 +1,4 @@
+import { assertValidSignSecret, normalizeSecrets } from './crypto.js';
 import { getProvider } from './providers/index.js';
 import type {
   HeaderInput,
@@ -13,6 +14,7 @@ export async function signWebhook(
   payload: string | Uint8Array,
   options: SignOptions
 ): Promise<SignedWebhook> {
+  assertValidSignSecret(options.secret);
   return getProvider(provider).sign(payload, options);
 }
 
@@ -22,7 +24,20 @@ export async function verifyWebhook(
   headers: HeaderInput,
   options: VerifyOptions
 ): Promise<VerifyResult> {
-  return getProvider(provider).verify(payload, headers, options);
+  const adapter = getProvider(provider);
+  const validSecrets = normalizeSecrets(options.secret);
+  if (validSecrets.length === 0) {
+    return {
+      valid: false,
+      provider: adapter.id,
+      code: 'INVALID_KEY',
+      reason: 'Verification secret is empty or missing. Failing closed.',
+    };
+  }
+  return adapter.verify(payload, headers, {
+    ...options,
+    secret: validSecrets,
+  });
 }
 
 export {
@@ -34,6 +49,7 @@ export {
   shopifyProvider,
   slackProvider,
   svixProvider,
+  standardProvider,
   linearProvider,
   twilioProvider,
   discordProvider,
@@ -46,6 +62,21 @@ export { createWebhookFixture, listEvents } from './fixtures/index.js';
 export type { FixtureOptions, FixtureResult } from './fixtures/index.js';
 export { verifyWebRequest, verifyNodeRequest } from './adapters/index.js';
 export type { NodeLikeRequest, VerifiedWebRequest } from './adapters/index.js';
+export { createWebhookHandler } from './handler/index.js';
+export type {
+  CreateWebhookHandlerOptions,
+  WebhookHandlerContext,
+} from './handler/index.js';
+export {
+  interpolateEnv,
+  loadHookspecConfig,
+  runConfigTests,
+} from './config/index.js';
+export type {
+  ConfigRunReport,
+  EndpointConfig,
+  HookspecConfig,
+} from './config/index.js';
 export {
   createIdempotencyGuard,
   MemoryIdempotencyStore,

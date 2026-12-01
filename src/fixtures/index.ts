@@ -206,6 +206,37 @@ const FIXTURES: Record<CanonicalProviderId, Record<string, FixtureFactory>> = {
       }),
     }),
   },
+  standard: {
+    'response.completed': ({ id, timestamp }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        id: `evt_${id}`,
+        object: 'event',
+        created_at: timestamp,
+        type: 'response.completed',
+        data: { id: `resp_${id}` },
+      }),
+    }),
+    'batch.completed': ({ id, timestamp }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        id: `evt_${id}`,
+        object: 'event',
+        created_at: timestamp,
+        type: 'batch.completed',
+        data: { id: `batch_${id}` },
+      }),
+    }),
+    'supabase.insert': ({ id }) => ({
+      contentType: 'application/json',
+      body: jsonBody({
+        type: 'INSERT',
+        table: 'orders',
+        schema: 'public',
+        record: { id: `ord_${id}`, status: 'paid' },
+      }),
+    }),
+  },
   linear: {
     'Issue.create': ({ id, timestamp }) => ({
       contentType: 'application/json',

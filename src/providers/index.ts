@@ -7,6 +7,7 @@ import { linearProvider } from './linear.js';
 import { paddleProvider } from './paddle.js';
 import { shopifyProvider } from './shopify.js';
 import { slackProvider } from './slack.js';
+import { standardProvider } from './standard.js';
 import { stripeProvider } from './stripe.js';
 import { svixProvider } from './svix.js';
 import { twilioProvider } from './twilio.js';
@@ -19,6 +20,7 @@ export const PROVIDERS: Record<CanonicalProviderId, ProviderAdapter> = {
   shopify: shopifyProvider,
   slack: slackProvider,
   svix: svixProvider,
+  standard: standardProvider,
   linear: linearProvider,
   twilio: twilioProvider,
   discord: discordProvider,
@@ -59,7 +61,8 @@ export function detectProvider(headers: HeaderInput): CanonicalProviderId | null
   if (getHeader(map, 'x-hub-signature-256')) return 'github';
   if (getHeader(map, 'x-shopify-hmac-sha256')) return 'shopify';
   if (getHeader(map, 'x-slack-signature')) return 'slack';
-  if (getHeader(map, 'svix-signature') || getHeader(map, 'webhook-signature')) return 'svix';
+  if (getHeader(map, 'webhook-signature')) return 'standard';
+  if (getHeader(map, 'svix-signature')) return 'svix';
   if (getHeader(map, 'linear-signature')) return 'linear';
   if (getHeader(map, 'x-twilio-signature')) return 'twilio';
   if (getHeader(map, 'x-signature-ed25519')) return 'discord';
@@ -75,6 +78,7 @@ export {
   shopifyProvider,
   slackProvider,
   svixProvider,
+  standardProvider,
   linearProvider,
   twilioProvider,
   discordProvider,

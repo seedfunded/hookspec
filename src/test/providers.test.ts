@@ -13,9 +13,9 @@ import {
 } from '../index.js';
 
 describe('hookspec — multi-provider signing & verification', () => {
-  it('lists all 12 canonical providers and their built-in events', () => {
+  it('lists all 13 canonical providers and their built-in events', () => {
     const providers = listProviders();
-    assert.equal(providers.length, 12);
+    assert.equal(providers.length, 13);
     for (const p of providers) {
       const events = listEvents(p.id);
       assert.ok(events.length >= 1, `Expected at least 1 fixture event for ${p.id}`);

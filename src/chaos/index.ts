@@ -5,6 +5,7 @@ import type { CanonicalProviderId, ProviderId } from '../types.js';
 
 export type ChaosScenario =
   | 'valid'
+  | 'raw-body-whitespace'
   | 'invalid-signature'
   | 'wrong-secret'
   | 'tampered-body'
@@ -17,6 +18,7 @@ export type ChaosScenario =
 
 export const DEFAULT_CHAOS_SCENARIOS: readonly ChaosScenario[] = [
   'valid',
+  'raw-body-whitespace',
   'invalid-signature',
   'wrong-secret',
   'tampered-body',
@@ -196,6 +198,38 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
               : 'HTTP 2xx',
           actual: `HTTP ${status} (${elapsed}ms)`,
           durationMs: elapsed,
+        });
+      } else if (scenario === 'raw-body-whitespace') {
+        const { body, event, id } = makePayload();
+        let nonCanonicalBody = body;
+        try {
+          nonCanonicalBody = JSON.stringify(JSON.parse(body), null, 2) + '\n';
+        } catch {
+          results.push({
+            scenario,
+            passed: true,
+            skipped: true,
+            expected: 'Skipped (non-JSON payload)',
+            actual: 'Skipped',
+            durationMs: Date.now() - start,
+          });
+          continue;
+        }
+        const signed = await adapter.sign(nonCanonicalBody, {
+          secret: config.secret,
+          event,
+          id,
+          url: config.url,
+        });
+        const mergedHeaders = { ...signed.headers, ...config.headers };
+        const { status } = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
+        results.push({
+          scenario,
+          passed: is2xx(status),
+          statusCode: status,
+          expected: 'HTTP 2xx (verifies raw bytes, not re-serialized JSON)',
+          actual: `HTTP ${status}`,
+          durationMs: Date.now() - start,
         });
       } else if (scenario === 'invalid-signature') {
         const { body, event, id } = makePayload();
