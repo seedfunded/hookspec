@@ -10,16 +10,25 @@ export interface IdempotencyStore {
   release?(key: string): Promise<void> | void;
 }
 
+export interface MemoryIdempotencyStoreOptions {
+  /** Maximum number of keys retained in memory before oldest entries are evicted (default: 10,000). */
+  maxEntries?: number;
+}
+
 /**
- * Zero-dependency in-memory TTL idempotency store suitable for single-instance servers,
+ * Zero-dependency bounded in-memory TTL idempotency store suitable for single-instance servers,
  * local development, and automated tests. For multi-instance production deployments,
  * pass a Redis/Postgres/Upstash adapter implementing `IdempotencyStore`.
  */
 export class MemoryIdempotencyStore implements IdempotencyStore {
   private readonly entries = new Map<string, number>();
+  private readonly maxEntries: number;
 
-  private prune(nowMs: number): void {
-    if (this.entries.size < 256) return;
+  constructor(options: MemoryIdempotencyStoreOptions = {}) {
+    this.maxEntries = Math.max(1, options.maxEntries ?? 10_000);
+  }
+
+  private pruneExpired(nowMs: number): void {
     for (const [k, expiresAt] of this.entries) {
       if (expiresAt <= nowMs) this.entries.delete(k);
     }
@@ -27,11 +36,23 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
 
   acquire(key: string, ttlSeconds: number): boolean {
     const now = Date.now();
-    this.prune(now);
     const existing = this.entries.get(key);
     if (existing !== undefined && existing > now) {
       return false;
     }
+    if (existing !== undefined) {
+      this.entries.delete(key);
+    }
+
+    if (this.entries.size >= this.maxEntries) {
+      this.pruneExpired(now);
+      while (this.entries.size >= this.maxEntries) {
+        const oldestKey = this.entries.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.entries.delete(oldestKey);
+      }
+    }
+
     this.entries.set(key, now + ttlSeconds * 1000);
     return true;
   }

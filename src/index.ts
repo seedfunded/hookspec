@@ -60,7 +60,13 @@ export {
 } from './providers/index.js';
 export { createWebhookFixture, listEvents } from './fixtures/index.js';
 export type { FixtureOptions, FixtureResult } from './fixtures/index.js';
-export { verifyWebRequest, verifyNodeRequest } from './adapters/index.js';
+export {
+  DEFAULT_MAX_BODY_BYTES,
+  PayloadTooLargeError,
+  readRawBody,
+  verifyWebRequest,
+  verifyNodeRequest,
+} from './adapters/index.js';
 export type { NodeLikeRequest, VerifiedWebRequest } from './adapters/index.js';
 export { createWebhookHandler } from './handler/index.js';
 export type {
@@ -86,6 +92,7 @@ export type {
   IdempotencyGuardOptions,
   IdempotencyRunResult,
   IdempotencyStore,
+  MemoryIdempotencyStoreOptions,
 } from './idempotency/index.js';
 export {
   generateEd25519KeyPair,
@@ -93,12 +100,18 @@ export {
   timingSafeEqualStrings,
   normalizeHeaders,
 } from './crypto.js';
-export { runChaosSuite, formatChaosReport, formatChaosJUnitXml } from './chaos/index.js';
+export {
+  diagnoseChaosReport,
+  formatChaosJUnitXml,
+  formatChaosReport,
+  runChaosSuite,
+} from './chaos/index.js';
 export type {
   ChaosConfig,
   ChaosScenario,
   ChaosScenarioResult,
   ChaosSuiteReport,
+  DiagnosticAdvice,
 } from './chaos/index.js';
 export type {
   CanonicalProviderId,

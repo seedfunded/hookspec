@@ -1,6 +1,6 @@
 {
   "name": "hookspec",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Zero-dependency offline webhook signer, multi-provider verifier, chaos simulator, and CI test harness.",
   "keywords": [
     "webhook",
@@ -56,12 +56,12 @@
     "./chaos": {
       "types": "./dist/esm/chaos/index.d.ts",
       "import": "./dist/esm/chaos/index.js",
-      "require": "./dist/cjs/index.cjs"
+      "require": "./dist/cjs/chaos/index.cjs"
     },
     "./fixtures": {
       "types": "./dist/esm/fixtures/index.d.ts",
       "import": "./dist/esm/fixtures/index.js",
-      "require": "./dist/cjs/index.cjs"
+      "require": "./dist/cjs/fixtures/index.cjs"
     }
   },
   "files": [

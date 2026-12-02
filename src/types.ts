@@ -60,6 +60,8 @@ export interface SignedWebhook {
   body: string;
   timestamp: number;
   id?: string;
+  /** Effective signed URL (populated by URL-bound providers like Twilio JSON with bodySHA256). */
+  url?: string;
 }
 
 export interface VerifyOptions {
@@ -71,6 +73,8 @@ export interface VerifyOptions {
   now?: number;
   /** Target URL (required for Twilio signature verification). */
   url?: string;
+  /** Maximum request body size in bytes for request adapters (default: 1 MiB). */
+  maxBodyBytes?: number;
 }
 
 export type VerifyFailureCode =
@@ -83,7 +87,8 @@ export type VerifyFailureCode =
   | 'SIGNATURE_MISMATCH'
   | 'MISSING_URL'
   | 'MISSING_ID'
-  | 'INVALID_KEY';
+  | 'INVALID_KEY'
+  | 'PAYLOAD_TOO_LARGE';
 
 export interface VerifyResult {
   valid: boolean;

@@ -65,6 +65,7 @@ export const twilioProvider: ProviderAdapter = {
       provider: 'twilio',
       body,
       timestamp,
+      url: effectiveUrl,
       headers: {
         'Content-Type': isForm ? 'application/x-www-form-urlencoded' : 'application/json',
         'X-Twilio-Signature': bytesToBase64(mac),
@@ -101,23 +102,34 @@ export const twilioProvider: ProviderAdapter = {
     const contentType = getHeader(map, 'content-type');
     const isForm = looksLikeFormEncoded(body, contentType);
 
-    if (!isForm) {
+    if (!isForm && body.length > 0) {
+      let expectedBodySha: string | null = null;
       try {
-        const parsed = new URL(options.url);
-        const expectedBodySha = parsed.searchParams.get('bodySHA256');
-        if (expectedBodySha) {
-          const actualBodySha = await sha256Hex(body);
-          if (!timingSafeEqualStrings(expectedBodySha.toLowerCase(), actualBodySha.toLowerCase())) {
-            return {
-              valid: false,
-              provider: 'twilio',
-              code: 'SIGNATURE_MISMATCH',
-              reason: 'Twilio bodySHA256 query parameter did not match raw request body.',
-            };
-          }
-        }
+        expectedBodySha = new URL(options.url).searchParams.get('bodySHA256');
       } catch {
-        // Let HMAC check fail cleanly if URL is malformed
+        return {
+          valid: false,
+          provider: 'twilio',
+          code: 'INVALID_SIGNATURE_FORMAT',
+          reason: 'Malformed Twilio verification URL.',
+        };
+      }
+      if (!expectedBodySha) {
+        return {
+          valid: false,
+          provider: 'twilio',
+          code: 'SIGNATURE_MISMATCH',
+          reason: 'Non-form Twilio webhook URL is missing required bodySHA256 query parameter.',
+        };
+      }
+      const actualBodySha = await sha256Hex(body);
+      if (!timingSafeEqualStrings(expectedBodySha.toLowerCase(), actualBodySha.toLowerCase())) {
+        return {
+          valid: false,
+          provider: 'twilio',
+          code: 'SIGNATURE_MISMATCH',
+          reason: 'Twilio bodySHA256 query parameter did not match raw request body.',
+        };
       }
     }
 

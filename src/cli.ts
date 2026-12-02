@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import {
   createWebhookFixture,
   detectProvider,
+  diagnoseChaosReport,
   formatChaosJUnitXml,
   formatChaosReport,
   generateEd25519KeyPair,
@@ -17,7 +18,7 @@ import {
 import type { ChaosScenario } from './chaos/index.js';
 import { replayFixtures, startRecorder } from './recorder/index.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 function printHelp(): void {
   console.log([
@@ -26,6 +27,7 @@ function printHelp(): void {
     'Usage:',
     '  hookspec init [--force]',
     '  hookspec test [--config hookspec.config.json] [--json] [--junit <file>]',
+    '  hookspec doctor <provider> --url <url> --secret <key> [--max-latency <ms>]',
     '  hookspec send <provider> [event] --url <url> --secret <key> [--data <json|@file>] [--header "K: V"]',
     '  hookspec chaos <provider> --url <url> --secret <key> [--event <name>] [--scenarios a,b] [--max-latency <ms>] [--json] [--junit <file>]',
     '  hookspec sign <provider> --secret <key> [--event <name>] [--data <json|@file>] [--url <url>] [--curl]',
@@ -239,12 +241,12 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
     return;
   }
 
-  if (cmd === 'chaos') {
+  if (cmd === 'chaos' || cmd === 'doctor') {
     const provider = positionals[1];
     const url = flag(flags, 'url');
     const secret = flag(flags, 'secret');
     if (!provider || !url || !secret) {
-      throw new Error('Usage: hookspec chaos <provider> --url <url> --secret <key>');
+      throw new Error(`Usage: hookspec ${cmd} <provider> --url <url> --secret <key>`);
     }
     const scenariosRaw = flag(flags, 'scenarios');
     const maxLatencyRaw = flag(flags, 'max-latency');
@@ -262,7 +264,23 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
     });
     const junit = flag(flags, 'junit');
     if (junit) writeFileSync(junit, formatChaosJUnitXml(report) + '\n', 'utf8');
-    console.log(booleans.has('json') ? JSON.stringify(report, null, 2) : formatChaosReport(report, process.stdout.isTTY));
+    if (booleans.has('json')) {
+      console.log(JSON.stringify(cmd === 'doctor' ? { report, diagnostics: diagnoseChaosReport(report) } : report, null, 2));
+    } else {
+      console.log(formatChaosReport(report, process.stdout.isTTY));
+      if (cmd === 'doctor') {
+        const advice = diagnoseChaosReport(report);
+        if (advice.length === 0) {
+          console.log('\nDoctor: All checks passed — your webhook endpoint looks hardened and race-safe.');
+        } else {
+          console.log('\nDoctor Remediation Plan:');
+          for (const item of advice) {
+            console.log(`  - [${item.scenario}] ${item.problem}`);
+            console.log(`    Fix: ${item.remediation}`);
+          }
+        }
+      }
+    }
     if (!report.passed) process.exitCode = 1;
     return;
   }

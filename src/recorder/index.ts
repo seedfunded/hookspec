@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { PayloadTooLargeError, readRawBody } from '../adapters/index.js';
 import { getProvider } from '../providers/index.js';
 import type { ProviderId } from '../types.js';
 
@@ -13,42 +14,48 @@ export interface RecordedWebhook {
   body: string;
 }
 
+const HOP_BY_HOP_HEADERS = new Set([
+  'host',
+  'content-length',
+  'connection',
+  'keep-alive',
+  'transfer-encoding',
+]);
+
 const REDACTED_HEADERS = new Set([
   'authorization',
   'cookie',
   'set-cookie',
   'proxy-authorization',
   'x-api-key',
+  'x-gitlab-token',
 ]);
 
-function sanitizeHeaders(raw: IncomingMessage['headers']): Record<string, string> {
+function extractHeaders(
+  raw: IncomingMessage['headers'],
+  redactSensitive: boolean
+): Record<string, string> {
   const clean: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw)) {
     if (v === undefined) continue;
     const lower = k.toLowerCase();
-    if (lower === 'host' || lower === 'content-length' || lower === 'connection') continue;
-    clean[lower] = REDACTED_HEADERS.has(lower)
-      ? '[REDACTED]'
-      : Array.isArray(v)
-        ? v.join(', ')
-        : v;
+    if (HOP_BY_HOP_HEADERS.has(lower)) continue;
+    clean[lower] =
+      redactSensitive && REDACTED_HEADERS.has(lower)
+        ? '[REDACTED]'
+        : Array.isArray(v)
+          ? v.join(', ')
+          : v;
   }
   return clean;
-}
-
-function readStream(req: IncomingMessage): Promise<string> {
-  return new Promise((res, rej) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => res(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', rej);
-  });
 }
 
 export interface RecordOptions {
   port: number;
   outDir: string;
   forwardUrl?: string;
+  /** Maximum request body size in bytes (default: 5 MiB). */
+  maxBodyBytes?: number;
   onRecord?: (filePath: string, item: RecordedWebhook) => void;
 }
 
@@ -60,19 +67,22 @@ export interface RecorderHandle {
 
 export async function startRecorder(options: RecordOptions): Promise<RecorderHandle> {
   const outDir = resolve(options.outDir);
+  const maxBodyBytes = options.maxBodyBytes ?? 5 * 1024 * 1024;
   mkdirSync(outDir, { recursive: true });
   let counter = 0;
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
-      const body = await readStream(req);
-      const headers = sanitizeHeaders(req.headers);
+      const rawBuffer = await readRawBody(req, { maxBytes: maxBodyBytes });
+      const body = rawBuffer.toString('utf8');
+      const diskHeaders = extractHeaders(req.headers, true);
+      const forwardHeaders = extractHeaders(req.headers, false);
       const item: RecordedWebhook = {
         version: 1,
         recordedAt: new Date().toISOString(),
         method: req.method ?? 'POST',
         path: req.url ?? '/',
-        headers,
+        headers: diskHeaders,
         body,
       };
 
@@ -85,7 +95,7 @@ export async function startRecorder(options: RecordOptions): Promise<RecorderHan
       if (options.forwardUrl) {
         const forwarded = await fetch(options.forwardUrl, {
           method: item.method,
-          headers,
+          headers: forwardHeaders,
           body: item.method === 'GET' || item.method === 'HEAD' ? undefined : body,
         });
         const text = await forwarded.text();
@@ -99,6 +109,11 @@ export async function startRecorder(options: RecordOptions): Promise<RecorderHan
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ recorded: true, file: filePath }));
     } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE', message: err.message }));
+        return;
+      }
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
     }
@@ -118,6 +133,9 @@ export async function startRecorder(options: RecordOptions): Promise<RecorderHan
     close: () =>
       new Promise<void>((res, rej) => {
         server.close((err) => (err ? rej(err) : res()));
+        if (typeof server.closeAllConnections === 'function') {
+          server.closeAllConnections();
+        }
       }),
   };
 }
@@ -155,6 +173,7 @@ export async function replayFixtures(options: ReplayOptions): Promise<ReplayItem
     const recorded = JSON.parse(readFileSync(file, 'utf8')) as RecordedWebhook;
     let headers: Record<string, string> = { ...recorded.headers };
     let body = recorded.body;
+    let targetUrl = options.url;
 
     if (options.resignProvider) {
       if (!options.secret) {
@@ -174,9 +193,10 @@ export async function replayFixtures(options: ReplayOptions): Promise<ReplayItem
       }
       headers = { ...filtered, ...signed.headers };
       body = signed.body;
+      if (signed.url) targetUrl = signed.url;
     }
 
-    const res = await fetchFn(options.url, {
+    const res = await fetchFn(targetUrl, {
       method: recorded.method || 'POST',
       headers,
       body,

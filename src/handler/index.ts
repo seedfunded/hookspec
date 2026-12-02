@@ -15,6 +15,8 @@ export interface CreateWebhookHandlerOptions<TBody = unknown> {
   secret: string | string[];
   toleranceSeconds?: number;
   url?: string;
+  /** Maximum request body size in bytes (default: 1 MiB). Oversized bodies return HTTP 413. */
+  maxBodyBytes?: number;
   /** Optional idempotency store (or `true` to use an isolated in-memory TTL store). */
   idempotency?: boolean | { store?: IdempotencyStore; ttlSeconds?: number };
   /** Extract a unique delivery/event key for idempotency deduplication. */
@@ -57,19 +59,28 @@ export function createWebhookHandler<TBody = unknown>(
     : null;
 
   return async (request: Request): Promise<Response> => {
+    if (request.method.toUpperCase() !== 'POST') {
+      return Response.json(
+        { error: 'METHOD_NOT_ALLOWED' },
+        { status: 405, headers: { Allow: 'POST' } }
+      );
+    }
+
     const verified = await verifyWebRequest(options.provider, request, {
       secret: options.secret,
       toleranceSeconds: options.toleranceSeconds,
       url: options.url,
+      maxBodyBytes: options.maxBodyBytes,
     });
 
     if (!verified.valid) {
       if (options.onRejected) {
         await options.onRejected(verified, request);
       }
+      const status = verified.code === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
       return Response.json(
         { error: verified.code ?? 'INVALID_WEBHOOK' },
-        { status: 400 }
+        { status }
       );
     }
 

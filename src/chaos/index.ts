@@ -547,3 +547,104 @@ export function formatChaosJUnitXml(report: ChaosSuiteReport): string {
     '</testsuite>',
   ].join('\n');
 }
+
+export interface DiagnosticAdvice {
+  scenario: ChaosScenario;
+  problem: string;
+  remediation: string;
+}
+
+/**
+ * Produces human-readable, actionable root-cause remediation advice for every failed
+ * scenario in a chaos report (used by `hookspec doctor`).
+ */
+export function diagnoseChaosReport(report: ChaosSuiteReport): DiagnosticAdvice[] {
+  const advice: DiagnosticAdvice[] = [];
+
+  for (const r of report.results) {
+    if (r.passed || r.skipped) continue;
+
+    if (r.error) {
+      advice.push({
+        scenario: r.scenario,
+        problem: `Could not reach ${report.url}: ${r.error}`,
+        remediation:
+          'Verify your local server is running, listening on the expected port/path, and responds within the timeout window.',
+      });
+      continue;
+    }
+
+    switch (r.scenario) {
+      case 'valid':
+        advice.push({
+          scenario: r.scenario,
+          problem: `Valid signed ${report.provider} webhook failed (${r.actual}; expected ${r.expected}).`,
+          remediation:
+            r.statusCode && r.statusCode >= 200 && r.statusCode < 300
+              ? 'Your endpoint exceeded the latency SLA. Offload slow database/email/API work to a background queue and return HTTP 200 immediately.'
+              : 'Double-check that your endpoint secret matches `--secret` and that your handler verifies the raw request bytes (not parsed JSON).',
+        });
+        break;
+      case 'raw-body-whitespace':
+        advice.push({
+          scenario: r.scenario,
+          problem: `Non-canonical whitespace JSON failed (${r.actual}) even though the signature was valid.`,
+          remediation:
+            'Your handler is likely verifying `JSON.stringify(req.body)` instead of raw bytes. Use `express.raw({ type: "application/json" })`, `readRawBody(req)`, or `verifyWebRequest()` before parsing JSON.',
+        });
+        break;
+      case 'invalid-signature':
+      case 'wrong-secret':
+      case 'tampered-body':
+      case 'missing-signature':
+        advice.push({
+          scenario: r.scenario,
+          problem: `Forged/invalid webhook was accepted (${r.actual}) instead of rejected with HTTP 4xx.`,
+          remediation:
+            'Your endpoint is missing signature verification or failing open. Wrap the route with `createWebhookHandler()` or `verifyWebRequest()`/`verifyNodeRequest()` and return HTTP 400/401 on `!result.valid`.',
+        });
+        break;
+      case 'expired-timestamp':
+        advice.push({
+          scenario: r.scenario,
+          problem: `Stale webhook (outside replay window) was accepted (${r.actual}).`,
+          remediation:
+            'Enable timestamp tolerance enforcement (e.g., `toleranceSeconds: 300`) so captured webhooks cannot be replayed indefinitely.',
+        });
+        break;
+      case 'duplicate':
+        advice.push({
+          scenario: r.scenario,
+          problem: `Sequential duplicate delivery returned a non-2xx error (${r.actual}).`,
+          remediation:
+            'Webhook providers retry on timeouts/5xx. Deduplicate by event/delivery ID (e.g., `createIdempotencyGuard()`) and return HTTP 200 for already-processed events.',
+        });
+        break;
+      case 'concurrent-duplicate':
+        advice.push({
+          scenario: r.scenario,
+          problem: `Simultaneous duplicate deliveries triggered a race condition (${r.actual}).`,
+          remediation:
+            'Your handler likely uses a non-atomic check-then-insert pattern. Use an atomic unique-key lock (`createIdempotencyGuard()` with Redis `SET NX` or Postgres `ON CONFLICT DO NOTHING`) and return HTTP 200 for duplicates.',
+        });
+        break;
+      case 'out-of-order':
+        advice.push({
+          scenario: r.scenario,
+          problem: `Out-of-order delivery (newer then older timestamp) caused an error (${r.actual}).`,
+          remediation:
+            'Avoid assuming strictly monotonic event timestamps; compare entity version/updated_at before mutating state and return HTTP 200 for stale updates.',
+        });
+        break;
+      case 'retry-backoff':
+        advice.push({
+          scenario: r.scenario,
+          problem: `Endpoint did not recover within 3 retry attempts (${r.actual}).`,
+          remediation: 'Inspect server logs for unhandled exceptions during webhook processing.',
+        });
+        break;
+    }
+  }
+
+  return advice;
+}

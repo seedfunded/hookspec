@@ -62,8 +62,18 @@ export const discordProvider: ProviderAdapter = {
       };
     }
 
-    const numericTs = /^\d+$/.test(rawTs) ? Number(rawTs) : undefined;
+    const isNumeric = /^\d+$/.test(rawTs);
     const tolerance = options.toleranceSeconds ?? this.defaultToleranceSeconds;
+    if (tolerance > 0 && !isNumeric) {
+      return {
+        valid: false,
+        provider: 'discord',
+        code: 'INVALID_TIMESTAMP',
+        reason: `Invalid Discord timestamp value: "${rawTs}".`,
+      };
+    }
+
+    const numericTs = isNumeric ? Number(rawTs) : undefined;
     if (tolerance > 0 && numericTs !== undefined) {
       const now = nowUnixSeconds(options.now);
       const age = now - numericTs;
