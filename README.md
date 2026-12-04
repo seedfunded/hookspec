@@ -60,11 +60,69 @@ export const POST = createWebhookHandler<{ id: string; type: string }>({
   provider: 'stripe',
   secret: [process.env.STRIPE_WEBHOOK_SECRET!, process.env.STRIPE_WEBHOOK_SECRET_PREV!],
   idempotency: true,
-  async onEvent({ payload }) {
-    // Verified, raw-body checked, and deduplicated against concurrent retries
-    return Response.json({ received: true, id: payload.id });
+  on: {
+    'payment_intent.succeeded': async ({ payload }) => {
+      return Response.json({ received: true, id: payload.id });
+    },
+    '*': async ({ eventName }) => Response.json({ ignored: eventName }),
   },
 });
+~~~
+
+### Node.js / Express / Fastify Middleware
+
+Use `createNodeWebhookHandler` to mount the same raw-body verification, `maxBodyBytes` (413), POST-only (405), two-phase idempotency, and event routing directly on `node:http`, Express, Fastify, or Koa:
+
+~~~ts
+import http from 'node:http';
+import { createNodeWebhookHandler } from 'hookspec';
+
+const stripeHandler = createNodeWebhookHandler<{ id: string; type: string }>({
+  provider: 'stripe',
+  secret: process.env.STRIPE_WEBHOOK_SECRET!,
+  idempotency: true,
+  on: {
+    'payment_intent.succeeded': async ({ payload }) => Response.json({ ok: true, id: payload.id }),
+  },
+});
+
+http.createServer((req, res) => {
+  if (req.url === '/webhooks/stripe') return void stripeHandler(req, res);
+  res.writeHead(404).end();
+});
+~~~
+
+### Zero-Socket In-Process Chaos Testing
+
+Test your webhook handler in `node:test`, Vitest, or Jest in milliseconds without binding a port:
+
+~~~ts
+import { testWebhookHandler } from 'hookspec';
+
+const report = await testWebhookHandler(POST, {
+  provider: 'stripe',
+  secret: 'whsec_test_123',
+});
+assert.equal(report.passed, true);
+~~~
+
+### Custom Providers (Extensible Registry)
+
+Register internal or niche webhook providers with `defineHmacProvider` + `registerProvider` (or an isolated `createRegistry()`), and they automatically work with `verifyWebhook`, `detectProvider`, `createWebhookHandler`, and `runChaosSuite`:
+
+~~~ts
+import { defineHmacProvider, registerProvider } from 'hookspec';
+
+registerProvider(
+  defineHmacProvider({
+    id: 'acme',
+    displayName: 'Acme Pay',
+    signatureHeader: 'X-Acme-Signature',
+    algorithm: 'SHA-256',
+    encoding: 'hex',
+    signaturePrefix: 'sha256=',
+  })
+);
 ~~~
 
 ## GitHub Action (CI Gate)

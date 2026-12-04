@@ -18,7 +18,7 @@ import {
 import type { ChaosScenario } from './chaos/index.js';
 import { replayFixtures, startRecorder } from './recorder/index.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 function printHelp(): void {
   console.log([
