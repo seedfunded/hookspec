@@ -100,6 +100,7 @@ export async function startRecorder(options: RecordOptions): Promise<RecorderHan
         const forwarded = await fetch(options.forwardUrl, {
           method: item.method,
           headers: forwardHeaders,
+          redirect: 'manual',
           body:
             item.method === 'GET' || item.method === 'HEAD'
               ? undefined

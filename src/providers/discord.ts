@@ -1,11 +1,14 @@
 import {
+  assertValidSignSecret,
   bytesToHex,
   bytesToUtf8,
   getHeader,
   normalizeHeaders,
+  normalizeSecrets,
   nowUnixSeconds,
   signEd25519,
   toBytes,
+  validateTimestamp,
   verifyEd25519,
 } from '../crypto.js';
 import type { HeaderInput, ProviderAdapter, SignedWebhook, SignOptions, VerifyOptions, VerifyResult } from '../types.js';
@@ -19,6 +22,7 @@ export const discordProvider: ProviderAdapter = {
   defaultToleranceSeconds: 0,
 
   async sign(payload: string | Uint8Array, options: SignOptions): Promise<SignedWebhook> {
+    assertValidSignSecret(options.secret);
     const body = typeof payload === 'string' ? payload : bytesToUtf8(payload);
     const timestamp = nowUnixSeconds(options.timestamp);
     const message = `${timestamp}${body}`;
@@ -41,6 +45,16 @@ export const discordProvider: ProviderAdapter = {
     headers: HeaderInput,
     options: VerifyOptions
   ): Promise<VerifyResult> {
+    const publicKeys = normalizeSecrets(options.secret);
+    if (publicKeys.length === 0) {
+      return {
+        valid: false,
+        provider: 'discord',
+        code: 'INVALID_KEY',
+        reason: 'Discord Ed25519 public key is empty or missing. Failing closed.',
+      };
+    }
+
     const map = normalizeHeaders(headers);
     const rawSig = getHeader(map, 'x-signature-ed25519');
     if (!rawSig) {
@@ -62,44 +76,30 @@ export const discordProvider: ProviderAdapter = {
       };
     }
 
-    const isNumeric = /^\d+$/.test(rawTs);
     const tolerance = options.toleranceSeconds ?? this.defaultToleranceSeconds;
-    if (tolerance > 0 && !isNumeric) {
-      return {
-        valid: false,
-        provider: 'discord',
-        code: 'INVALID_TIMESTAMP',
-        reason: `Invalid Discord timestamp value: "${rawTs}".`,
-      };
-    }
-
-    const numericTs = isNumeric ? Number(rawTs) : undefined;
-    if (tolerance > 0 && numericTs !== undefined) {
-      const now = nowUnixSeconds(options.now);
-      const age = now - numericTs;
-      if (age > tolerance) {
+    let numericTs: number | undefined;
+    if (tolerance > 0) {
+      const tsCheck = validateTimestamp(rawTs, {
+        toleranceSeconds: tolerance,
+        now: options.now,
+        label: 'Discord',
+      });
+      if (!tsCheck.ok) {
         return {
           valid: false,
           provider: 'discord',
-          code: 'TIMESTAMP_EXPIRED',
-          reason: `Discord timestamp is ${age}s old (tolerance: ${tolerance}s).`,
-          timestamp: numericTs,
+          code: tsCheck.code,
+          reason: tsCheck.reason,
+          timestamp: tsCheck.timestamp,
         };
       }
-      if (age < -tolerance) {
-        return {
-          valid: false,
-          provider: 'discord',
-          code: 'TIMESTAMP_FUTURE',
-          reason: `Discord timestamp is ${-age}s in the future (tolerance: ${tolerance}s).`,
-          timestamp: numericTs,
-        };
-      }
+      numericTs = tsCheck.timestamp;
+    } else if (/^\d+$/.test(rawTs)) {
+      numericTs = Number(rawTs);
     }
 
     const body = typeof payload === 'string' ? payload : bytesToUtf8(toBytes(payload));
     const message = `${rawTs}${body}`;
-    const publicKeys = Array.isArray(options.secret) ? options.secret : [options.secret];
 
     for (let i = 0; i < publicKeys.length; i++) {
       const ok = await verifyEd25519(publicKeys[i]!, rawSig, message);

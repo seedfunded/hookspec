@@ -1,12 +1,15 @@
 import {
+  assertValidSignSecret,
   bytesToHex,
   bytesToUtf8,
   getHeader,
   hmacSign,
   normalizeHeaders,
+  normalizeSecrets,
   nowUnixSeconds,
   timingSafeEqualStrings,
   toBytes,
+  validateTimestamp,
 } from '../crypto.js';
 import type { HeaderInput, ProviderAdapter, SignedWebhook, SignOptions, VerifyOptions, VerifyResult } from '../types.js';
 
@@ -19,6 +22,7 @@ export const stripeProvider: ProviderAdapter = {
   defaultToleranceSeconds: 300,
 
   async sign(payload: string | Uint8Array, options: SignOptions): Promise<SignedWebhook> {
+    assertValidSignSecret(options.secret);
     const body = typeof payload === 'string' ? payload : bytesToUtf8(payload);
     const timestamp = nowUnixSeconds(options.timestamp);
     const signedPayload = `${timestamp}.${body}`;
@@ -46,6 +50,16 @@ export const stripeProvider: ProviderAdapter = {
     headers: HeaderInput,
     options: VerifyOptions
   ): Promise<VerifyResult> {
+    const secrets = normalizeSecrets(options.secret);
+    if (secrets.length === 0) {
+      return {
+        valid: false,
+        provider: 'stripe',
+        code: 'INVALID_KEY',
+        reason: 'Verification secret is empty or missing. Failing closed.',
+      };
+    }
+
     const map = normalizeHeaders(headers);
     const rawHeader = getHeader(map, 'stripe-signature');
     if (!rawHeader) {
@@ -57,7 +71,7 @@ export const stripeProvider: ProviderAdapter = {
       };
     }
 
-    let timestamp: number | undefined;
+    let rawTimestamp: string | undefined;
     const v1Signatures: string[] = [];
 
     for (const part of rawHeader.split(',')) {
@@ -66,21 +80,21 @@ export const stripeProvider: ProviderAdapter = {
       const key = part.slice(0, eqIdx).trim();
       const val = part.slice(eqIdx + 1).trim();
       if (key === 't') {
-        if (!/^\d+$/.test(val)) {
+        if (rawTimestamp !== undefined) {
           return {
             valid: false,
             provider: 'stripe',
             code: 'INVALID_TIMESTAMP',
-            reason: `Invalid Stripe timestamp value: "${val}".`,
+            reason: 'Stripe-Signature header contains duplicate timestamp (t=) entries.',
           };
         }
-        timestamp = Number(val);
+        rawTimestamp = val;
       } else if (key === 'v1' && val.length > 0) {
         v1Signatures.push(val.toLowerCase());
       }
     }
 
-    if (timestamp === undefined) {
+    if (rawTimestamp === undefined) {
       return {
         valid: false,
         provider: 'stripe',
@@ -98,33 +112,24 @@ export const stripeProvider: ProviderAdapter = {
       };
     }
 
-    const tolerance = options.toleranceSeconds ?? this.defaultToleranceSeconds;
-    const now = nowUnixSeconds(options.now);
-    if (tolerance > 0) {
-      const age = now - timestamp;
-      if (age > tolerance) {
-        return {
-          valid: false,
-          provider: 'stripe',
-          code: 'TIMESTAMP_EXPIRED',
-          reason: `Webhook timestamp is ${age}s old (tolerance: ${tolerance}s).`,
-          timestamp,
-        };
-      }
-      if (age < -tolerance) {
-        return {
-          valid: false,
-          provider: 'stripe',
-          code: 'TIMESTAMP_FUTURE',
-          reason: `Webhook timestamp is ${-age}s in the future (tolerance: ${tolerance}s).`,
-          timestamp,
-        };
-      }
+    const tsCheck = validateTimestamp(rawTimestamp, {
+      toleranceSeconds: options.toleranceSeconds ?? this.defaultToleranceSeconds,
+      now: options.now,
+      label: 'Stripe',
+    });
+    if (!tsCheck.ok) {
+      return {
+        valid: false,
+        provider: 'stripe',
+        code: tsCheck.code,
+        reason: tsCheck.reason,
+        timestamp: tsCheck.timestamp,
+      };
     }
 
+    const timestamp = tsCheck.timestamp!;
     const rawBody = typeof payload === 'string' ? payload : bytesToUtf8(toBytes(payload));
     const signedPayload = `${timestamp}.${rawBody}`;
-    const secrets = Array.isArray(options.secret) ? options.secret : [options.secret];
 
     for (let i = 0; i < secrets.length; i++) {
       const expected = bytesToHex(await hmacSign('SHA-256', secrets[i]!, signedPayload));

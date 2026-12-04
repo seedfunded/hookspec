@@ -1,12 +1,15 @@
 import {
+  assertValidSignSecret,
   bytesToHex,
   bytesToUtf8,
   getHeader,
   hmacSign,
   normalizeHeaders,
+  normalizeSecrets,
   nowUnixSeconds,
   timingSafeEqualStrings,
   toBytes,
+  validateTimestamp,
 } from '../crypto.js';
 import type { HeaderInput, ProviderAdapter, SignedWebhook, SignOptions, VerifyOptions, VerifyResult } from '../types.js';
 
@@ -19,6 +22,7 @@ export const slackProvider: ProviderAdapter = {
   defaultToleranceSeconds: 300,
 
   async sign(payload: string | Uint8Array, options: SignOptions): Promise<SignedWebhook> {
+    assertValidSignSecret(options.secret);
     const body = typeof payload === 'string' ? payload : bytesToUtf8(payload);
     const timestamp = nowUnixSeconds(options.timestamp);
     const baseString = `v0:${timestamp}:${body}`;
@@ -41,6 +45,16 @@ export const slackProvider: ProviderAdapter = {
     headers: HeaderInput,
     options: VerifyOptions
   ): Promise<VerifyResult> {
+    const secrets = normalizeSecrets(options.secret);
+    if (secrets.length === 0) {
+      return {
+        valid: false,
+        provider: 'slack',
+        code: 'INVALID_KEY',
+        reason: 'Verification secret is empty or missing. Failing closed.',
+      };
+    }
+
     const map = normalizeHeaders(headers);
     const rawSig = getHeader(map, 'x-slack-signature');
     if (!rawSig) {
@@ -62,15 +76,6 @@ export const slackProvider: ProviderAdapter = {
       };
     }
 
-    if (!/^\d+$/.test(rawTs)) {
-      return {
-        valid: false,
-        provider: 'slack',
-        code: 'INVALID_TIMESTAMP',
-        reason: `Invalid Slack timestamp value: "${rawTs}".`,
-      };
-    }
-
     if (!rawSig.startsWith('v0=')) {
       return {
         valid: false,
@@ -80,35 +85,25 @@ export const slackProvider: ProviderAdapter = {
       };
     }
 
-    const timestamp = Number(rawTs);
-    const tolerance = options.toleranceSeconds ?? this.defaultToleranceSeconds;
-    const now = nowUnixSeconds(options.now);
-    if (tolerance > 0) {
-      const age = now - timestamp;
-      if (age > tolerance) {
-        return {
-          valid: false,
-          provider: 'slack',
-          code: 'TIMESTAMP_EXPIRED',
-          reason: `Slack request timestamp is ${age}s old (tolerance: ${tolerance}s).`,
-          timestamp,
-        };
-      }
-      if (age < -tolerance) {
-        return {
-          valid: false,
-          provider: 'slack',
-          code: 'TIMESTAMP_FUTURE',
-          reason: `Slack request timestamp is ${-age}s in the future (tolerance: ${tolerance}s).`,
-          timestamp,
-        };
-      }
+    const tsCheck = validateTimestamp(rawTs, {
+      toleranceSeconds: options.toleranceSeconds ?? this.defaultToleranceSeconds,
+      now: options.now,
+      label: 'Slack',
+    });
+    if (!tsCheck.ok) {
+      return {
+        valid: false,
+        provider: 'slack',
+        code: tsCheck.code,
+        reason: tsCheck.reason,
+        timestamp: tsCheck.timestamp,
+      };
     }
 
+    const timestamp = tsCheck.timestamp!;
     const rawBody = typeof payload === 'string' ? payload : bytesToUtf8(toBytes(payload));
     const baseString = `v0:${timestamp}:${rawBody}`;
     const candidate = rawSig.slice('v0='.length).toLowerCase();
-    const secrets = Array.isArray(options.secret) ? options.secret : [options.secret];
 
     for (let i = 0; i < secrets.length; i++) {
       const expected = bytesToHex(await hmacSign('SHA-256', secrets[i]!, baseString));

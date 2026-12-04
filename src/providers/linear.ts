@@ -1,9 +1,11 @@
 import {
+  assertValidSignSecret,
   bytesToHex,
   bytesToUtf8,
   getHeader,
   hmacSign,
   normalizeHeaders,
+  normalizeSecrets,
   nowUnixSeconds,
   randomId,
   timingSafeEqualStrings,
@@ -20,6 +22,7 @@ export const linearProvider: ProviderAdapter = {
   defaultToleranceSeconds: 0,
 
   async sign(payload: string | Uint8Array, options: SignOptions): Promise<SignedWebhook> {
+    assertValidSignSecret(options.secret);
     const body = typeof payload === 'string' ? payload : bytesToUtf8(payload);
     const timestamp = nowUnixSeconds(options.timestamp);
     const deliveryId = options.id ?? randomId('lin_');
@@ -44,6 +47,15 @@ export const linearProvider: ProviderAdapter = {
     headers: HeaderInput,
     options: VerifyOptions
   ): Promise<VerifyResult> {
+    const secrets = normalizeSecrets(options.secret);
+    if (secrets.length === 0) {
+      return {
+        valid: false,
+        provider: 'linear',
+        code: 'INVALID_KEY',
+        reason: 'Verification secret is empty or missing. Failing closed.',
+      };
+    }
     const map = normalizeHeaders(headers);
     const rawHeader = getHeader(map, 'linear-signature');
     if (!rawHeader) {
@@ -56,7 +68,6 @@ export const linearProvider: ProviderAdapter = {
     }
 
     const candidate = rawHeader.toLowerCase();
-    const secrets = Array.isArray(options.secret) ? options.secret : [options.secret];
     const bodyBytes = toBytes(payload);
 
     let matchedIndex = -1;

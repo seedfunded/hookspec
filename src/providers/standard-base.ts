@@ -1,17 +1,20 @@
 import {
+  assertValidSignSecret,
   base64ToBytes,
   bytesToBase64,
   bytesToUtf8,
   getHeader,
   hmacSign,
   normalizeHeaders,
+  normalizeSecrets,
   nowUnixSeconds,
   randomId,
   timingSafeEqualStrings,
   toBytes,
+  validateTimestamp,
 } from '../crypto.js';
 import type {
-  CanonicalProviderId,
+  BuiltInProviderId,
   HeaderInput,
   ProviderAdapter,
   ProviderId,
@@ -35,7 +38,7 @@ export function decodeStandardWebhookSecret(secret: string): Uint8Array {
 }
 
 interface StandardAdapterConfig {
-  id: Extract<CanonicalProviderId, 'svix' | 'standard'>;
+  id: Extract<BuiltInProviderId, 'svix' | 'standard'>;
   aliases: readonly ProviderId[];
   displayName: string;
   primaryPrefix: 'svix' | 'webhook';
@@ -60,6 +63,7 @@ export function createStandardWebhookAdapter(cfg: StandardAdapterConfig): Provid
     defaultToleranceSeconds: 300,
 
     async sign(payload: string | Uint8Array, options: SignOptions): Promise<SignedWebhook> {
+      assertValidSignSecret(options.secret);
       const body = typeof payload === 'string' ? payload : bytesToUtf8(payload);
       const timestamp = nowUnixSeconds(options.timestamp);
       const msgId = options.id ?? randomId(cfg.idPrefix);
@@ -92,6 +96,16 @@ export function createStandardWebhookAdapter(cfg: StandardAdapterConfig): Provid
       headers: HeaderInput,
       options: VerifyOptions
     ): Promise<VerifyResult> {
+      const secrets = normalizeSecrets(options.secret);
+      if (secrets.length === 0) {
+        return {
+          valid: false,
+          provider: cfg.id,
+          code: 'INVALID_KEY',
+          reason: 'Verification secret is empty or missing. Failing closed.',
+        };
+      }
+
       const map = normalizeHeaders(headers);
       const msgId = getHeader(map, primaryId) ?? getHeader(map, fallbackId);
       const rawTs = getHeader(map, primaryTs) ?? getHeader(map, fallbackTs);
@@ -121,40 +135,23 @@ export function createStandardWebhookAdapter(cfg: StandardAdapterConfig): Provid
           reason: `Missing ${primaryTs} (or ${fallbackTs}) header.`,
         };
       }
-      if (!/^\d+$/.test(rawTs)) {
+
+      const tsCheck = validateTimestamp(rawTs, {
+        toleranceSeconds: options.toleranceSeconds ?? this.defaultToleranceSeconds,
+        now: options.now,
+        label: cfg.displayName,
+      });
+      if (!tsCheck.ok) {
         return {
           valid: false,
           provider: cfg.id,
-          code: 'INVALID_TIMESTAMP',
-          reason: `Invalid timestamp value: "${rawTs}".`,
+          code: tsCheck.code,
+          reason: tsCheck.reason,
+          timestamp: tsCheck.timestamp,
         };
       }
 
-      const timestamp = Number(rawTs);
-      const tolerance = options.toleranceSeconds ?? this.defaultToleranceSeconds;
-      const now = nowUnixSeconds(options.now);
-      if (tolerance > 0) {
-        const age = now - timestamp;
-        if (age > tolerance) {
-          return {
-            valid: false,
-            provider: cfg.id,
-            code: 'TIMESTAMP_EXPIRED',
-            reason: `Webhook timestamp is ${age}s old (tolerance: ${tolerance}s).`,
-            timestamp,
-          };
-        }
-        if (age < -tolerance) {
-          return {
-            valid: false,
-            provider: cfg.id,
-            code: 'TIMESTAMP_FUTURE',
-            reason: `Webhook timestamp is ${-age}s in the future (tolerance: ${tolerance}s).`,
-            timestamp,
-          };
-        }
-      }
-
+      const timestamp = tsCheck.timestamp!;
       const v1Candidates: string[] = [];
       for (const token of rawSig.split(/\s+/)) {
         const commaIdx = token.indexOf(',');
@@ -178,7 +175,6 @@ export function createStandardWebhookAdapter(cfg: StandardAdapterConfig): Provid
 
       const rawBody = typeof payload === 'string' ? payload : bytesToUtf8(toBytes(payload));
       const signedContent = `${msgId}.${timestamp}.${rawBody}`;
-      const secrets = Array.isArray(options.secret) ? options.secret : [options.secret];
 
       for (let i = 0; i < secrets.length; i++) {
         const keyBytes = decodeStandardWebhookSecret(secrets[i]!);

@@ -1,9 +1,11 @@
 import {
+  assertValidSignSecret,
   bytesToBase64,
   bytesToUtf8,
   getHeader,
   hmacSign,
   normalizeHeaders,
+  normalizeSecrets,
   nowUnixSeconds,
   sha256Hex,
   timingSafeEqualStrings,
@@ -44,6 +46,7 @@ export const twilioProvider: ProviderAdapter = {
   defaultToleranceSeconds: 0,
 
   async sign(payload: string | Uint8Array, options: SignOptions): Promise<SignedWebhook> {
+    assertValidSignSecret(options.secret);
     const body = typeof payload === 'string' ? payload : bytesToUtf8(payload);
     const timestamp = nowUnixSeconds(options.timestamp);
     const baseUrl = options.url ?? 'https://example.com/webhooks/twilio';
@@ -78,6 +81,15 @@ export const twilioProvider: ProviderAdapter = {
     headers: HeaderInput,
     options: VerifyOptions
   ): Promise<VerifyResult> {
+    const secrets = normalizeSecrets(options.secret);
+    if (secrets.length === 0) {
+      return {
+        valid: false,
+        provider: 'twilio',
+        code: 'INVALID_KEY',
+        reason: 'Verification secret is empty or missing. Failing closed.',
+      };
+    }
     const map = normalizeHeaders(headers);
     const rawSig = getHeader(map, 'x-twilio-signature');
     if (!rawSig) {
@@ -134,7 +146,6 @@ export const twilioProvider: ProviderAdapter = {
     }
 
     const toSign = buildTwilioStringToSign(options.url, body, isForm);
-    const secrets = Array.isArray(options.secret) ? options.secret : [options.secret];
 
     for (let i = 0; i < secrets.length; i++) {
       const expected = bytesToBase64(await hmacSign('SHA-1', secrets[i]!, toSign));

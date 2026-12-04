@@ -1,7 +1,9 @@
 import {
+  assertValidSignSecret,
   bytesToUtf8,
   getHeader,
   normalizeHeaders,
+  normalizeSecrets,
   nowUnixSeconds,
   randomId,
   timingSafeEqualStrings,
@@ -17,6 +19,7 @@ export const gitlabProvider: ProviderAdapter = {
   defaultToleranceSeconds: 0,
 
   async sign(payload: string | Uint8Array, options: SignOptions): Promise<SignedWebhook> {
+    assertValidSignSecret(options.secret);
     const body = typeof payload === 'string' ? payload : bytesToUtf8(payload);
     const timestamp = nowUnixSeconds(options.timestamp);
     const eventUuid = options.id ?? randomId('gl_');
@@ -40,6 +43,16 @@ export const gitlabProvider: ProviderAdapter = {
     headers: HeaderInput,
     options: VerifyOptions
   ): Promise<VerifyResult> {
+    const secrets = normalizeSecrets(options.secret);
+    if (secrets.length === 0) {
+      return {
+        valid: false,
+        provider: 'gitlab',
+        code: 'INVALID_KEY',
+        reason: 'GitLab verification token is empty or missing. Failing closed.',
+      };
+    }
+
     const map = normalizeHeaders(headers);
     const rawToken = getHeader(map, 'x-gitlab-token');
     if (!rawToken) {
@@ -51,7 +64,6 @@ export const gitlabProvider: ProviderAdapter = {
       };
     }
 
-    const secrets = Array.isArray(options.secret) ? options.secret : [options.secret];
     for (let i = 0; i < secrets.length; i++) {
       if (timingSafeEqualStrings(secrets[i]!, rawToken)) {
         return {
