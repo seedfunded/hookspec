@@ -255,3 +255,65 @@ export function assertValidSignSecret(secret: string): void {
     throw new Error('Signing secret must be a non-empty string.');
   }
 }
+
+export interface TimestampCheckResult {
+  ok: boolean;
+  timestamp?: number;
+  code?: 'INVALID_TIMESTAMP' | 'TIMESTAMP_EXPIRED' | 'TIMESTAMP_FUTURE';
+  reason?: string;
+}
+
+/**
+ * Shared replay-window validator used across all timestamped providers.
+ * Detects malformed values, millisecond-vs-second mismatches, expired timestamps, and future skew.
+ */
+export function validateTimestamp(
+  rawTs: string,
+  options: { toleranceSeconds: number; now?: number; label?: string }
+): TimestampCheckResult {
+  const label = options.label ?? 'Webhook';
+  const trimmed = rawTs.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return {
+      ok: false,
+      code: 'INVALID_TIMESTAMP',
+      reason: `Invalid ${label} timestamp value: "${rawTs}".`,
+    };
+  }
+
+  const timestamp = Number(trimmed);
+  if (!Number.isSafeInteger(timestamp)) {
+    return {
+      ok: false,
+      code: 'INVALID_TIMESTAMP',
+      reason: `${label} timestamp is out of safe integer range.`,
+    };
+  }
+
+  if (options.toleranceSeconds > 0) {
+    const now = nowUnixSeconds(options.now);
+    const age = now - timestamp;
+    if (age > options.toleranceSeconds) {
+      return {
+        ok: false,
+        timestamp,
+        code: 'TIMESTAMP_EXPIRED',
+        reason: `${label} timestamp is ${age}s old (tolerance: ${options.toleranceSeconds}s).`,
+      };
+    }
+    if (age < -options.toleranceSeconds) {
+      const msHint =
+        timestamp > 1e12
+          ? ' (looks like Unix milliseconds instead of seconds)'
+          : '';
+      return {
+        ok: false,
+        timestamp,
+        code: 'TIMESTAMP_FUTURE',
+        reason: `${label} timestamp is ${-age}s in the future (tolerance: ${options.toleranceSeconds}s)${msHint}.`,
+      };
+    }
+  }
+
+  return { ok: true, timestamp };
+}

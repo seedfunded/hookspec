@@ -1,5 +1,5 @@
 import { nowUnixSeconds, randomId } from '../crypto.js';
-import type { CanonicalProviderId, ProviderId } from '../types.js';
+import type { BuiltInProviderId, CanonicalProviderId, FixtureFactory, ProviderId } from '../types.js';
 import { getProvider } from '../providers/index.js';
 
 export interface FixtureResult {
@@ -16,16 +16,11 @@ export interface FixtureOptions {
   overrides?: Record<string, unknown>;
 }
 
-type FixtureFactory = (ctx: { id: string; timestamp: number }) => {
-  body: string;
-  contentType: string;
-};
-
 function jsonBody(obj: Record<string, unknown>, overrides?: Record<string, unknown>): string {
   return JSON.stringify(overrides ? { ...obj, ...overrides } : obj);
 }
 
-const FIXTURES: Record<CanonicalProviderId, Record<string, FixtureFactory>> = {
+const FIXTURES: Record<BuiltInProviderId, Record<string, FixtureFactory>> = {
   stripe: {
     'payment_intent.succeeded': ({ id, timestamp }) => ({
       contentType: 'application/json',
@@ -404,8 +399,12 @@ const FIXTURES: Record<CanonicalProviderId, Record<string, FixtureFactory>> = {
 };
 
 export function listEvents(provider: ProviderId | string): string[] {
-  const canonical = getProvider(provider).id;
-  return Object.keys(FIXTURES[canonical]);
+  const adapter = getProvider(provider);
+  if (adapter.fixtures && Object.keys(adapter.fixtures).length > 0) {
+    return Object.keys(adapter.fixtures);
+  }
+  const catalog = FIXTURES[adapter.id as BuiltInProviderId];
+  return catalog ? Object.keys(catalog) : ['webhook.event'];
 }
 
 export function createWebhookFixture(
@@ -413,20 +412,36 @@ export function createWebhookFixture(
   event?: string,
   options: FixtureOptions = {}
 ): FixtureResult {
-  const canonical = getProvider(provider).id;
-  const catalog = FIXTURES[canonical];
+  const adapter = getProvider(provider);
+  const catalog =
+    adapter.fixtures && Object.keys(adapter.fixtures).length > 0
+      ? adapter.fixtures
+      : FIXTURES[adapter.id as BuiltInProviderId];
+
+  const id = options.id ?? randomId();
+  const timestamp = nowUnixSeconds(options.timestamp);
+
+  if (!catalog) {
+    const chosenEvent = event ?? 'webhook.event';
+    return {
+      provider: adapter.id,
+      event: chosenEvent,
+      body: jsonBody({ id: `evt_${id}`, type: chosenEvent, timestamp }, options.overrides),
+      contentType: 'application/json',
+      id,
+    };
+  }
+
   const eventNames = Object.keys(catalog);
   const chosenEvent = event ?? eventNames[0]!;
   const factory = catalog[chosenEvent];
 
   if (!factory) {
     throw new Error(
-      `Unknown event "${chosenEvent}" for provider "${canonical}". Available events: ${eventNames.join(', ')}`
+      `Unknown event "${chosenEvent}" for provider "${adapter.id}". Available events: ${eventNames.join(', ')}`
     );
   }
 
-  const id = options.id ?? randomId();
-  const timestamp = nowUnixSeconds(options.timestamp);
   const generated = factory({ id, timestamp });
 
   let body = generated.body;
@@ -436,7 +451,7 @@ export function createWebhookFixture(
   }
 
   return {
-    provider: canonical,
+    provider: adapter.id,
     event: chosenEvent,
     body,
     contentType: generated.contentType,

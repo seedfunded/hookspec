@@ -1,15 +1,10 @@
-export type ProviderId =
+export type BuiltInProviderId =
   | 'stripe'
   | 'github'
   | 'shopify'
   | 'slack'
   | 'svix'
-  | 'clerk'
-  | 'resend'
   | 'standard'
-  | 'openai'
-  | 'supabase'
-  | 'polar'
   | 'linear'
   | 'twilio'
   | 'discord'
@@ -18,24 +13,36 @@ export type ProviderId =
   | 'vercel'
   | 'gitlab';
 
-export type CanonicalProviderId =
-  | 'stripe'
-  | 'github'
-  | 'shopify'
-  | 'slack'
-  | 'svix'
-  | 'standard'
-  | 'linear'
-  | 'twilio'
-  | 'discord'
-  | 'paddle'
-  | 'lemonsqueezy'
-  | 'vercel'
-  | 'gitlab';
+/**
+ * Canonical provider identifier. Supports all 13 built-in providers plus any custom provider
+ * registered via `registerProvider()` or `createRegistry()`.
+ */
+export type CanonicalProviderId = BuiltInProviderId | (string & {});
+
+export type ProviderId =
+  | BuiltInProviderId
+  | 'clerk'
+  | 'resend'
+  | 'openai'
+  | 'supabase'
+  | 'polar'
+  | (string & {});
 
 export type HeaderInput =
   | Headers
   | Record<string, string | string[] | undefined>;
+
+export interface FixtureContext {
+  id: string;
+  timestamp: number;
+}
+
+export interface GeneratedFixturePayload {
+  body: string;
+  contentType: string;
+}
+
+export type FixtureFactory = (ctx: FixtureContext) => GeneratedFixturePayload;
 
 export interface SignOptions {
   /** Signing secret (or 32-byte hex Ed25519 private key for Discord). */
@@ -101,11 +108,15 @@ export interface VerifyResult {
 
 export interface ProviderAdapter {
   readonly id: CanonicalProviderId;
-  readonly aliases: readonly ProviderId[];
+  readonly aliases: readonly string[];
   readonly displayName: string;
   readonly signatureHeader: string;
   readonly supportsTimestamp: boolean;
   readonly defaultToleranceSeconds: number;
+  /** Optional custom header matcher used by `detectProvider(headers)`. */
+  readonly detect?: (headers: Map<string, string>) => boolean;
+  /** Optional built-in event fixture factories for custom providers. */
+  readonly fixtures?: Record<string, FixtureFactory>;
   sign(payload: string | Uint8Array, options: SignOptions): Promise<SignedWebhook>;
   verify(
     payload: string | Uint8Array,
