@@ -12,6 +12,8 @@ export interface RecordedWebhook {
   path: string;
   headers: Record<string, string>;
   body: string;
+  /** Present when the captured payload contained non-UTF-8 bytes so replay stays byte-lossless. */
+  bodyBase64?: string;
 }
 
 const HOP_BY_HOP_HEADERS = new Set([
@@ -75,6 +77,7 @@ export async function startRecorder(options: RecordOptions): Promise<RecorderHan
     try {
       const rawBuffer = await readRawBody(req, { maxBytes: maxBodyBytes });
       const body = rawBuffer.toString('utf8');
+      const isLosslessUtf8 = Buffer.compare(Buffer.from(body, 'utf8'), rawBuffer) === 0;
       const diskHeaders = extractHeaders(req.headers, true);
       const forwardHeaders = extractHeaders(req.headers, false);
       const item: RecordedWebhook = {
@@ -84,6 +87,7 @@ export async function startRecorder(options: RecordOptions): Promise<RecorderHan
         path: req.url ?? '/',
         headers: diskHeaders,
         body,
+        ...(isLosslessUtf8 ? {} : { bodyBase64: rawBuffer.toString('base64') }),
       };
 
       counter++;
@@ -96,7 +100,10 @@ export async function startRecorder(options: RecordOptions): Promise<RecorderHan
         const forwarded = await fetch(options.forwardUrl, {
           method: item.method,
           headers: forwardHeaders,
-          body: item.method === 'GET' || item.method === 'HEAD' ? undefined : body,
+          body:
+            item.method === 'GET' || item.method === 'HEAD'
+              ? undefined
+              : new Uint8Array(rawBuffer),
         });
         const text = await forwarded.text();
         res.writeHead(forwarded.status, {
@@ -172,15 +179,18 @@ export async function replayFixtures(options: ReplayOptions): Promise<ReplayItem
     const start = Date.now();
     const recorded = JSON.parse(readFileSync(file, 'utf8')) as RecordedWebhook;
     let headers: Record<string, string> = { ...recorded.headers };
-    let body = recorded.body;
+    const rawBytes = recorded.bodyBase64
+      ? new Uint8Array(Buffer.from(recorded.bodyBase64, 'base64'))
+      : null;
+    let payload: string | Uint8Array = rawBytes ?? recorded.body;
     let targetUrl = options.url;
 
     if (options.resignProvider) {
       if (!options.secret) {
-        throw new Error('Re-signing during replay requires --secret.');
+        throw new Error('Re-signing during replay requires --secret (or HOOKSPEC_SECRET).');
       }
       const adapter = getProvider(options.resignProvider);
-      const signed = await adapter.sign(body, {
+      const signed = await adapter.sign(payload, {
         secret: options.secret,
         url: options.url,
       });
@@ -192,14 +202,19 @@ export async function replayFixtures(options: ReplayOptions): Promise<ReplayItem
         }
       }
       headers = { ...filtered, ...signed.headers };
-      body = signed.body;
+      if (!rawBytes) payload = signed.body;
       if (signed.url) targetUrl = signed.url;
     }
+
+    const bodyToSend =
+      payload instanceof Uint8Array
+        ? new Uint8Array(payload)
+        : payload;
 
     const res = await fetchFn(targetUrl, {
       method: recorded.method || 'POST',
       headers,
-      body,
+      body: bodyToSend,
     });
     await res.text();
     results.push({
