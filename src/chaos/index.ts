@@ -185,7 +185,7 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
           url: config.url,
         });
         const mergedHeaders = { ...signed.headers, ...config.headers };
-        const { status } = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
+        const { status } = await sendHttp(fetchFn, signed.url ?? config.url, mergedHeaders, signed.body, timeoutMs);
         const elapsed = Date.now() - start;
         const latencyOk = config.maxLatencyMs === undefined || elapsed <= config.maxLatencyMs;
         results.push({
@@ -222,7 +222,7 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
           url: config.url,
         });
         const mergedHeaders = { ...signed.headers, ...config.headers };
-        const { status } = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
+        const { status } = await sendHttp(fetchFn, signed.url ?? config.url, mergedHeaders, signed.body, timeoutMs);
         results.push({
           scenario,
           passed: is2xx(status),
@@ -244,7 +244,7 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
         if (sigKey) {
           mergedHeaders[sigKey] = mutateSignatureHeader(mergedHeaders[sigKey]!);
         }
-        const { status } = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
+        const { status } = await sendHttp(fetchFn, signed.url ?? config.url, mergedHeaders, signed.body, timeoutMs);
         results.push({
           scenario,
           passed: is4xxRejection(status),
@@ -266,7 +266,7 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
           url: config.url,
         });
         const mergedHeaders = { ...signed.headers, ...config.headers };
-        const { status } = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
+        const { status } = await sendHttp(fetchFn, signed.url ?? config.url, mergedHeaders, signed.body, timeoutMs);
         results.push({
           scenario,
           passed: is4xxRejection(status),
@@ -307,7 +307,7 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
         if (sigKey) {
           delete mergedHeaders[sigKey];
         }
-        const { status } = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
+        const { status } = await sendHttp(fetchFn, signed.url ?? config.url, mergedHeaders, signed.body, timeoutMs);
         results.push({
           scenario,
           passed: is4xxRejection(status),
@@ -327,7 +327,7 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
           url: config.url,
         });
         const mergedHeaders = { ...signed.headers, ...config.headers };
-        const { status } = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
+        const { status } = await sendHttp(fetchFn, signed.url ?? config.url, mergedHeaders, signed.body, timeoutMs);
         results.push({
           scenario,
           passed: is4xxRejection(status),
@@ -345,8 +345,8 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
           url: config.url,
         });
         const mergedHeaders = { ...signed.headers, ...config.headers };
-        const first = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
-        const second = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
+        const first = await sendHttp(fetchFn, signed.url ?? config.url, mergedHeaders, signed.body, timeoutMs);
+        const second = await sendHttp(fetchFn, signed.url ?? config.url, mergedHeaders, signed.body, timeoutMs);
         const ok = is2xx(first.status) && is2xx(second.status);
         results.push({
           scenario,
@@ -368,7 +368,7 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
         const mergedHeaders = { ...signed.headers, ...config.headers };
         const responses = await Promise.all(
           Array.from({ length: concurrency }, () =>
-            sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs)
+            sendHttp(fetchFn, signed.url ?? config.url, mergedHeaders, signed.body, timeoutMs)
           )
         );
         const statuses = responses.map((r) => r.status);
