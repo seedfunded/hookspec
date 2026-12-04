@@ -79,6 +79,7 @@ export {
   runConfigTests,
 } from './config/index.js';
 export type {
+  ConfigRunOptions,
   ConfigRunReport,
   EndpointConfig,
   HookspecConfig,
@@ -91,6 +92,7 @@ export type {
   IdempotencyGuard,
   IdempotencyGuardOptions,
   IdempotencyRunResult,
+  IdempotencyStatus,
   IdempotencyStore,
   MemoryIdempotencyStoreOptions,
 } from './idempotency/index.js';

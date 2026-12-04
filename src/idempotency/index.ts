@@ -1,11 +1,19 @@
+export type IdempotencyStatus = 'processing' | 'done';
+
 export interface IdempotencyStore {
   /**
-   * Atomically claims `key` for `ttlSeconds`.
+   * Atomically claims `key` for `ttlSeconds` (or `leaseSeconds` during two-phase processing).
    * Returns `true` if newly acquired (first delivery), or `false` if already claimed (duplicate).
    */
   acquire(key: string, ttlSeconds: number): Promise<boolean> | boolean;
   /**
-   * Releases a claimed key (used if the handler throws so retries can re-process).
+   * Optional two-phase commit hook: promotes a processing lease to `done` for the full `ttlSeconds`
+   * after the handler succeeds. If the process crashes mid-handler before `commit` runs, the short
+   * `leaseSeconds` expires automatically so provider retries can recover the event.
+   */
+  commit?(key: string, ttlSeconds: number): Promise<void> | void;
+  /**
+   * Releases a claimed key (used if the handler throws so retries can re-process immediately).
    */
   release?(key: string): Promise<void> | void;
 }
@@ -15,13 +23,18 @@ export interface MemoryIdempotencyStoreOptions {
   maxEntries?: number;
 }
 
+interface StoreEntry {
+  expiresAt: number;
+  status: IdempotencyStatus;
+}
+
 /**
- * Zero-dependency bounded in-memory TTL idempotency store suitable for single-instance servers,
- * local development, and automated tests. For multi-instance production deployments,
- * pass a Redis/Postgres/Upstash adapter implementing `IdempotencyStore`.
+ * Zero-dependency bounded in-memory TTL idempotency store with two-phase lease-then-commit support.
+ * Suitable for single-instance servers, local development, and automated tests.
+ * For multi-instance production deployments, pass a Redis/Postgres/Upstash `IdempotencyStore`.
  */
 export class MemoryIdempotencyStore implements IdempotencyStore {
-  private readonly entries = new Map<string, number>();
+  private readonly entries = new Map<string, StoreEntry>();
   private readonly maxEntries: number;
 
   constructor(options: MemoryIdempotencyStoreOptions = {}) {
@@ -29,15 +42,15 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
   }
 
   private pruneExpired(nowMs: number): void {
-    for (const [k, expiresAt] of this.entries) {
-      if (expiresAt <= nowMs) this.entries.delete(k);
+    for (const [k, entry] of this.entries) {
+      if (entry.expiresAt <= nowMs) this.entries.delete(k);
     }
   }
 
   acquire(key: string, ttlSeconds: number): boolean {
     const now = Date.now();
     const existing = this.entries.get(key);
-    if (existing !== undefined && existing > now) {
+    if (existing !== undefined && existing.expiresAt > now) {
       return false;
     }
     if (existing !== undefined) {
@@ -53,12 +66,33 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
       }
     }
 
-    this.entries.set(key, now + ttlSeconds * 1000);
+    this.entries.set(key, {
+      expiresAt: now + ttlSeconds * 1000,
+      status: 'processing',
+    });
     return true;
+  }
+
+  commit(key: string, ttlSeconds: number): void {
+    const now = Date.now();
+    this.entries.set(key, {
+      expiresAt: now + ttlSeconds * 1000,
+      status: 'done',
+    });
   }
 
   release(key: string): void {
     this.entries.delete(key);
+  }
+
+  getStatus(key: string): IdempotencyStatus | null {
+    const entry = this.entries.get(key);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      this.entries.delete(key);
+      return null;
+    }
+    return entry.status;
   }
 
   size(): number {
@@ -72,8 +106,14 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
 
 export interface IdempotencyGuardOptions {
   store?: IdempotencyStore;
-  /** How long processed event IDs remain locked in seconds (default: 86400 = 24h). */
+  /** How long completed event IDs remain locked in seconds (default: 86400 = 24h). */
   ttlSeconds?: number;
+  /**
+   * Short processing lease duration in seconds while `handler` is running (default: 30s).
+   * Used when `store.commit` is implemented so a mid-handler crash/SIGKILL never silently
+   * drops an event for the full 24h `ttlSeconds`.
+   */
+  leaseSeconds?: number;
   /** If true (default), releases the key when `handler` throws so provider retries can succeed. */
   releaseOnError?: boolean;
 }
@@ -84,7 +124,8 @@ export type IdempotencyRunResult<T> =
 
 export interface IdempotencyGuard {
   /**
-   * Executes `handler` at most once per unique `key` across both sequential and concurrent deliveries.
+   * Executes `handler` at most once per unique `key` across sequential and concurrent deliveries,
+   * using a short processing lease followed by a commit to `ttlSeconds` on completion.
    */
   run<T>(key: string, handler: () => Promise<T> | T): Promise<IdempotencyRunResult<T>>;
 }
@@ -92,16 +133,21 @@ export interface IdempotencyGuard {
 export function createIdempotencyGuard(options: IdempotencyGuardOptions = {}): IdempotencyGuard {
   const store = options.store ?? new MemoryIdempotencyStore();
   const ttlSeconds = options.ttlSeconds ?? 86_400;
+  const leaseSeconds = Math.min(options.leaseSeconds ?? 30, ttlSeconds);
   const releaseOnError = options.releaseOnError ?? true;
+  const supportsTwoPhase = typeof store.commit === 'function';
 
   return {
     async run<T>(key: string, handler: () => Promise<T> | T): Promise<IdempotencyRunResult<T>> {
-      const acquired = await store.acquire(key, ttlSeconds);
+      const acquired = await store.acquire(key, supportsTwoPhase ? leaseSeconds : ttlSeconds);
       if (!acquired) {
         return { duplicate: true };
       }
       try {
         const value = await handler();
+        if (supportsTwoPhase && store.commit) {
+          await store.commit(key, ttlSeconds);
+        }
         return { duplicate: false, value };
       } catch (err) {
         if (releaseOnError && store.release) {

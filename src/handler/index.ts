@@ -18,7 +18,7 @@ export interface CreateWebhookHandlerOptions<TBody = unknown> {
   /** Maximum request body size in bytes (default: 1 MiB). Oversized bodies return HTTP 413. */
   maxBodyBytes?: number;
   /** Optional idempotency store (or `true` to use an isolated in-memory TTL store). */
-  idempotency?: boolean | { store?: IdempotencyStore; ttlSeconds?: number };
+  idempotency?: boolean | { store?: IdempotencyStore; ttlSeconds?: number; leaseSeconds?: number };
   /** Extract a unique delivery/event key for idempotency deduplication. */
   getIdempotencyKey?: (ctx: WebhookHandlerContext<TBody>) => string | undefined;
   /** Main handler invoked only for verified, non-duplicate deliveries. */
