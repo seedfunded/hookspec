@@ -111,6 +111,7 @@ async function sendHttp(
       method: 'POST',
       headers,
       body,
+      redirect: 'manual',
       signal: controller.signal,
     });
     const responseText = await res.text();
@@ -402,14 +403,14 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
         });
         const first = await sendHttp(
           fetchFn,
-          config.url,
+          signedNewer.url ?? config.url,
           { ...signedNewer.headers, ...config.headers },
           signedNewer.body,
           timeoutMs
         );
         const second = await sendHttp(
           fetchFn,
-          config.url,
+          signedOlder.url ?? config.url,
           { ...signedOlder.headers, ...config.headers },
           signedOlder.body,
           timeoutMs
@@ -437,7 +438,7 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
         let attempts = 0;
         for (let i = 0; i < 3; i++) {
           attempts++;
-          const res = await sendHttp(fetchFn, config.url, mergedHeaders, signed.body, timeoutMs);
+          const res = await sendHttp(fetchFn, signed.url ?? config.url, mergedHeaders, signed.body, timeoutMs);
           lastStatus = res.status;
           if (is2xx(lastStatus)) break;
           await new Promise((r) => setTimeout(r, 50 * (i + 1)));
@@ -480,6 +481,33 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
     durationMs: Date.now() - suiteStart,
     results,
   };
+}
+
+export type WebFetchHandler = (request: Request) => Promise<Response> | Response;
+
+export interface InProcessChaosConfig extends Omit<ChaosConfig, 'url' | 'fetchFn'> {
+  /** Virtual URL passed to Request and URL-bound signers like Twilio (default: http://hookspec.local/webhook). */
+  url?: string;
+}
+
+/**
+ * Runs the full chaos & security test suite directly against a Web Fetch handler in-process,
+ * without binding a TCP port or spinning up an HTTP server. Ideal for fast Vitest/Jest/node:test CI.
+ */
+export async function testWebhookHandler(
+  handler: WebFetchHandler,
+  config: InProcessChaosConfig
+): Promise<ChaosSuiteReport> {
+  const { url = 'http://hookspec.local/webhook', ...rest } = config;
+  const inProcessFetch: typeof fetch = async (input, init) => {
+    const req = input instanceof Request ? input : new Request(String(input), init);
+    return await handler(req);
+  };
+  return runChaosSuite({
+    ...rest,
+    url,
+    fetchFn: inProcessFetch,
+  });
 }
 
 export function formatChaosReport(report: ChaosSuiteReport, useColor = true): string {

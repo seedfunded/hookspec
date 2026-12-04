@@ -41,9 +41,16 @@ export async function verifyWebhook(
 }
 
 export {
+  BUILTIN_PROVIDERS,
+  PROVIDERS,
+  createRegistry,
+  defaultRegistry,
+  defineHmacProvider,
   detectProvider,
   getProvider,
   listProviders,
+  registerProvider,
+  unregisterProvider,
   stripeProvider,
   githubProvider,
   shopifyProvider,
@@ -58,6 +65,7 @@ export {
   vercelProvider,
   gitlabProvider,
 } from './providers/index.js';
+export type { HmacProviderSpec, ProviderRegistry } from './providers/index.js';
 export { createWebhookFixture, listEvents } from './fixtures/index.js';
 export type { FixtureOptions, FixtureResult } from './fixtures/index.js';
 export {
@@ -68,9 +76,15 @@ export {
   verifyNodeRequest,
 } from './adapters/index.js';
 export type { NodeLikeRequest, VerifiedWebRequest } from './adapters/index.js';
-export { createWebhookHandler } from './handler/index.js';
+export {
+  createNodeWebhookHandler,
+  createWebhookHandler,
+  extractEventName,
+} from './handler/index.js';
 export type {
+  CreateNodeWebhookHandlerOptions,
   CreateWebhookHandlerOptions,
+  WebhookEventCallback,
   WebhookHandlerContext,
 } from './handler/index.js';
 export {
@@ -98,15 +112,18 @@ export type {
 } from './idempotency/index.js';
 export {
   generateEd25519KeyPair,
+  normalizeHeaders,
   timingSafeEqual,
   timingSafeEqualStrings,
-  normalizeHeaders,
+  validateTimestamp,
 } from './crypto.js';
+export type { TimestampCheckResult } from './crypto.js';
 export {
   diagnoseChaosReport,
   formatChaosJUnitXml,
   formatChaosReport,
   runChaosSuite,
+  testWebhookHandler,
 } from './chaos/index.js';
 export type {
   ChaosConfig,
@@ -114,9 +131,14 @@ export type {
   ChaosScenarioResult,
   ChaosSuiteReport,
   DiagnosticAdvice,
+  WebFetchHandler,
 } from './chaos/index.js';
 export type {
+  BuiltInProviderId,
   CanonicalProviderId,
+  FixtureContext,
+  FixtureFactory,
+  GeneratedFixturePayload,
   HeaderInput,
   ProviderAdapter,
   ProviderId,
