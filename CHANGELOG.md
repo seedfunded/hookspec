@@ -2,24 +2,28 @@
 
 All notable changes to `hookspec` will be documented in this file.
 
+## [1.4.0] - 2026-12-05
+
+### Added
+- **Two-phase lease-then-commit idempotency:** `IdempotencyStore` now supports optional `commit(key, ttlSeconds)` and `createIdempotencyGuard({ leaseSeconds: 30, ttlSeconds: 86400 })`. In-flight deliveries hold a short processing lease and promote to `done` on completion—preventing mid-handler process crashes/SIGKILLs from silently dropping events for 24 hours.
+- **Lossless raw-byte recording & replay:** `startRecorder` stores `bodyBase64` whenever incoming payloads contain non-UTF-8 bytes so `replayFixtures` replays exact raw bytes without corruption.
+- **Safer & more ergonomic CLI:** Added `HOOKSPEC_SECRET` environment variable fallback (avoiding shell history leaks), `--data -` stdin payload piping, and `hookspec test --filter <name>` + per-endpoint `timeoutMs` in `hookspec.config.json`.
+
+### Fixed
+- Propagated `signed.url` (e.g., Twilio JSON `?bodySHA256=...`) across `runChaosSuite`, `hookspec send`, and `hookspec sign --curl`.
+- Cleaned duplicate import snippet and updated CLI/SDK documentation in `README.md`.
+
 ## [1.3.0] - 2026-12-02
 
 ### Security
-- **Fail-closed request adapters:** `verifyWebRequest`, `verifyNodeRequest`, and `createWebhookHandler` now enforce fail-closed empty-secret checks (`INVALID_KEY`), preventing misconfigured env vars from bypassing verification.
-- **OOM DoS protection (`maxBodyBytes`):** Added streaming byte-limit enforcement (default 1 MiB) across `verifyWebRequest`, `createWebhookHandler` (returns `413 Payload Too Large`), `readRawBody()`, and `startRecorder` (default 5 MiB).
-- **Method restriction:** `createWebhookHandler` now rejects non-`POST` requests with `405 Method Not Allowed` (`Allow: POST`).
-- **Discord replay-window hardening:** Rejects non-numeric `X-Signature-Timestamp` values with `INVALID_TIMESTAMP` when `toleranceSeconds > 0`.
-- **Twilio JSON integrity:** Enforces required `bodySHA256` query parameter verification on non-form JSON payloads and returns `signed.url` from `signWebhook('twilio', ...)`.
-- **Recorder secret redaction & forwarding fix:** Redacts `x-gitlab-token` when writing fixtures to disk while forwarding unmodified non-hop-by-hop headers to `--forward`.
-- **Bounded memory store:** Added `maxEntries` cap (default `10,000` with oldest-entry eviction) to `MemoryIdempotencyStore`.
+- Fail-closed empty-secret checks (`INVALID_KEY`) across `verifyWebRequest`, `verifyNodeRequest`, and `createWebhookHandler`.
+- Streaming `maxBodyBytes` DoS protection (`413 Payload Too Large`) + POST-only (`405 Method Not Allowed`), Discord non-numeric timestamp rejection, Twilio JSON `bodySHA256` enforcement, Recorder `x-gitlab-token` redaction + unredacted forwarding + `closeAllConnections()`, and bounded `MemoryIdempotencyStore` (`maxEntries`).
 
 ### Added
-- **`readRawBody(req, { maxBytes })`:** Zero-dependency Node.js stream reader with built-in `PayloadTooLargeError` protection.
-- **`hookspec doctor` & `diagnoseChaosReport()`:** Runs chaos diagnostics and prints exact root-cause remediation advice for every failed check.
+- `readRawBody(req, { maxBytes })` Node.js stream helper and `hookspec doctor` / `diagnoseChaosReport()`.
 
 ### Fixed
-- Fixed CommonJS subpath `"require"` targets for `hookspec/chaos` and `hookspec/fixtures` in `package.json`.
-- Deduplicated Standard Webhooks (`svix` and `standard`) verification logic into a shared `standard-base.ts` module.
+- Fixed CommonJS subpath `"require"` targets for `hookspec/chaos` and `hookspec/fixtures`, and deduplicated `svix`/`standard` into `standard-base.ts`.
 
 ## [1.2.0] - 2026-12-01
 

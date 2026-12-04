@@ -1,6 +1,6 @@
 name: 'hookspec Webhook Chaos Test'
 description: 'Run offline cryptographic webhook verification and chaos/idempotency checks against your endpoint in CI.'
-author: 'Shahriyar (@seedfunded)'
+author: '@seedfunded'
 branding:
   icon: 'shield'
   color: 'green'

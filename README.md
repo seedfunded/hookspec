@@ -54,8 +54,6 @@ npm install hookspec
 ~~~
 
 ~~~ts
-import { verifyWebRequest } from 'hookspec';
-
 import { createWebhookHandler } from 'hookspec';
 
 export const POST = createWebhookHandler<{ id: string; type: string }>({
@@ -81,12 +79,14 @@ export const POST = createWebhookHandler<{ id: string; type: string }>({
     junit: hookspec-junit.xml
 ~~~
 
-## Idempotency Guard & Auto-Detection
+## Two-Phase Lease Idempotency & Auto-Detection
+
+`createIdempotencyGuard` acquires a short processing lease (`leaseSeconds: 30`) while your handler runs, then commits the key to `done` (`ttlSeconds: 86_400`) on completion. If your process crashes or gets SIGKILLed mid-handler, the 30s lease expires so the provider's retry cleanly recovers the event instead of dropping it for 24 hours.
 
 ~~~ts
 import { createIdempotencyGuard, detectProvider, verifyWebRequest } from 'hookspec';
 
-const guard = createIdempotencyGuard({ ttlSeconds: 86_400 });
+const guard = createIdempotencyGuard({ leaseSeconds: 30, ttlSeconds: 86_400 });
 
 export async function POST(request: Request) {
   const provider = detectProvider(request.headers);
