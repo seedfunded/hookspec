@@ -172,7 +172,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
     } else {
       for (const entry of runReport.reports) {
         console.log(`=== ${entry.name} ===`);
-        console.log(formatChaosReport(entry.report, process.stdout.isTTY));
+        console.log(formatChaosReport(entry.report, Boolean(process.stdout.isTTY) && !process.env.NO_COLOR));
         console.log('');
       }
       console.log(
@@ -278,7 +278,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
     if (booleans.has('json')) {
       console.log(JSON.stringify(cmd === 'doctor' ? { report, diagnostics: diagnoseChaosReport(report) } : report, null, 2));
     } else {
-      console.log(formatChaosReport(report, process.stdout.isTTY));
+      console.log(formatChaosReport(report, Boolean(process.stdout.isTTY) && !process.env.NO_COLOR));
       if (cmd === 'doctor') {
         const advice = diagnoseChaosReport(report);
         if (advice.length === 0) {
