@@ -11,12 +11,19 @@ export interface EndpointConfig {
   event?: string;
   scenarios?: ChaosScenario[];
   maxLatencyMs?: number;
+  timeoutMs?: number;
   concurrency?: number;
   headers?: Record<string, string>;
 }
 
 export interface HookspecConfig {
   endpoints: EndpointConfig[];
+}
+
+export interface ConfigRunOptions {
+  fetchFn?: typeof fetch;
+  /** Optional case-insensitive substring filter matching endpoint name, provider, or URL. */
+  filter?: string;
 }
 
 export interface ConfigRunReport {
@@ -80,12 +87,29 @@ export function loadHookspecConfig(
 
 export async function runConfigTests(
   config: HookspecConfig,
-  fetchFn?: typeof fetch
+  fetchFnOrOptions?: typeof fetch | ConfigRunOptions
 ): Promise<ConfigRunReport> {
+  const opts: ConfigRunOptions =
+    typeof fetchFnOrOptions === 'function'
+      ? { fetchFn: fetchFnOrOptions }
+      : (fetchFnOrOptions ?? {});
+
+  const needle = opts.filter?.trim().toLowerCase();
+  const selected = needle
+    ? config.endpoints.filter((ep) => {
+        const hay = `${ep.name ?? ''} ${ep.provider} ${ep.url}`.toLowerCase();
+        return hay.includes(needle);
+      })
+    : config.endpoints;
+
+  if (needle && selected.length === 0) {
+    throw new Error(`No endpoints in hookspec config matched --filter "${opts.filter}".`);
+  }
+
   const start = Date.now();
   const reports: Array<{ name: string; report: ChaosSuiteReport }> = [];
 
-  for (const ep of config.endpoints) {
+  for (const ep of selected) {
     const report = await runChaosSuite({
       provider: ep.provider,
       url: ep.url,
@@ -93,9 +117,10 @@ export async function runConfigTests(
       event: ep.event,
       scenarios: ep.scenarios,
       maxLatencyMs: ep.maxLatencyMs,
+      timeoutMs: ep.timeoutMs,
       concurrency: ep.concurrency,
       headers: ep.headers,
-      fetchFn,
+      fetchFn: opts.fetchFn,
     });
     reports.push({
       name: ep.name ?? `${ep.provider} (${ep.url})`,

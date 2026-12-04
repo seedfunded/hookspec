@@ -18,7 +18,7 @@ import {
 import type { ChaosScenario } from './chaos/index.js';
 import { replayFixtures, startRecorder } from './recorder/index.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 function printHelp(): void {
   console.log([
@@ -26,16 +26,19 @@ function printHelp(): void {
     '',
     'Usage:',
     '  hookspec init [--force]',
-    '  hookspec test [--config hookspec.config.json] [--json] [--junit <file>]',
-    '  hookspec doctor <provider> --url <url> --secret <key> [--max-latency <ms>]',
-    '  hookspec send <provider> [event] --url <url> --secret <key> [--data <json|@file>] [--header "K: V"]',
-    '  hookspec chaos <provider> --url <url> --secret <key> [--event <name>] [--scenarios a,b] [--max-latency <ms>] [--json] [--junit <file>]',
-    '  hookspec sign <provider> --secret <key> [--event <name>] [--data <json|@file>] [--url <url>] [--curl]',
-    '  hookspec verify <provider|auto> --secret <key> --data <json|@file> --header "K: V" [--url <url>] [--tolerance <sec>]',
+    '  hookspec test [--config hookspec.config.json] [--filter <name>] [--json] [--junit <file>]',
+    '  hookspec doctor <provider> --url <url> [--secret <key>] [--max-latency <ms>]',
+    '  hookspec send <provider> [event] --url <url> [--secret <key>] [--data <json|@file|->] [--header "K: V"]',
+    '  hookspec chaos <provider> --url <url> [--secret <key>] [--event <name>] [--scenarios a,b] [--max-latency <ms>] [--json] [--junit <file>]',
+    '  hookspec sign <provider> [--secret <key>] [--event <name>] [--data <json|@file|->] [--url <url>] [--curl]',
+    '  hookspec verify <provider|auto> [--secret <key>] --data <json|@file|-> --header "K: V" [--url <url>] [--tolerance <sec>]',
     '  hookspec record [--port 4040] [--out ./fixtures] [--forward <url>]',
-    '  hookspec replay <file-or-dir> --url <url> [--resign <provider> --secret <key>]',
+    '  hookspec replay <file-or-dir> --url <url> [--resign <provider> [--secret <key>]]',
     '  hookspec list',
     '  hookspec keygen',
+    '',
+    'Environment:',
+    '  HOOKSPEC_SECRET   Default signing/verification secret when --secret is omitted',
     '',
     'Providers:',
     '  stripe, paddle, lemonsqueezy, github, gitlab, shopify, slack, svix (clerk, resend), standard (openai, supabase, polar), linear, vercel, twilio, discord',
@@ -75,6 +78,13 @@ function flag(flags: Map<string, string[]>, name: string): string | undefined {
   return vals?.[vals.length - 1];
 }
 
+function resolveSecret(flags: Map<string, string[]>): string | undefined {
+  const cliVal = flag(flags, 'secret');
+  if (cliVal !== undefined && cliVal.trim().length > 0) return cliVal;
+  const envVal = process.env.HOOKSPEC_SECRET;
+  return envVal !== undefined && envVal.trim().length > 0 ? envVal : undefined;
+}
+
 function headersFromFlags(flags: Map<string, string[]>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const raw of flags.get('header') ?? []) {
@@ -87,6 +97,7 @@ function headersFromFlags(flags: Map<string, string[]>): Record<string, string> 
 
 function loadBody(raw?: string): string | undefined {
   if (!raw) return undefined;
+  if (raw === '-') return readFileSync(0, 'utf8');
   return raw.startsWith('@') ? readFileSync(raw.slice(1), 'utf8') : raw;
 }
 
@@ -142,7 +153,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
   if (cmd === 'test') {
     const configPath = flag(flags, 'config') ?? 'hookspec.config.json';
     const config = loadHookspecConfig(configPath);
-    const runReport = await runConfigTests(config);
+    const runReport = await runConfigTests(config, { filter: flag(flags, 'filter') });
 
     const junit = flag(flags, 'junit');
     if (junit && runReport.reports.length > 0) {
@@ -174,8 +185,8 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
 
   if (cmd === 'sign') {
     const provider = positionals[1];
-    const secret = flag(flags, 'secret');
-    if (!provider || !secret) throw new Error('Usage: hookspec sign <provider> --secret <key>');
+    const secret = resolveSecret(flags);
+    if (!provider || !secret) throw new Error('Usage: hookspec sign <provider> --secret <key> (or set HOOKSPEC_SECRET)');
     const event = flag(flags, 'event') ?? positionals[2];
     const url = flag(flags, 'url');
     const tsRaw = flag(flags, 'timestamp');
@@ -184,7 +195,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
     const signed = await signWebhook(provider, body, { secret, event, url, timestamp });
     if (booleans.has('curl')) {
       const headerFlags = Object.entries(signed.headers).map(([k, v]) => `-H '${k}: ${v}'`).join(' \\\n  ');
-      console.log(`curl -X POST '${url ?? 'http://localhost:3000/webhooks'}' \\\n  ${headerFlags} \\\n  -d '${signed.body.replace(/'/g, "'\\''")}'`);
+      console.log(`curl -X POST '${signed.url ?? url ?? 'http://localhost:3000/webhooks'}' \\\n  ${headerFlags} \\\n  -d '${signed.body.replace(/'/g, "'\\''")}'`);
       return;
     }
     console.log(JSON.stringify(signed, null, 2));
@@ -193,10 +204,10 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
 
   if (cmd === 'verify') {
     const providerArg = positionals[1];
-    const secret = flag(flags, 'secret');
+    const secret = resolveSecret(flags);
     const body = loadBody(flag(flags, 'data'));
     if (!providerArg || !secret || body === undefined) {
-      throw new Error('Usage: hookspec verify <provider|auto> --secret <key> --data <json|@file> --header "K: V"');
+      throw new Error('Usage: hookspec verify <provider|auto> --secret <key> --data <json|@file|-> --header "K: V"');
     }
     const hdrs = headersFromFlags(flags);
     const resolvedProvider = providerArg === 'auto' ? detectProvider(hdrs) : providerArg;
@@ -217,9 +228,9 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
     const provider = positionals[1];
     const eventArg = positionals[2] ?? flag(flags, 'event');
     const url = flag(flags, 'url');
-    const secret = flag(flags, 'secret');
+    const secret = resolveSecret(flags);
     if (!provider || !url || !secret) {
-      throw new Error('Usage: hookspec send <provider> [event] --url <url> --secret <key>');
+      throw new Error('Usage: hookspec send <provider> [event] --url <url> --secret <key> (or set HOOKSPEC_SECRET)');
     }
     const customBody = loadBody(flag(flags, 'data'));
     const fixture = customBody
@@ -229,7 +240,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
       secret, event: fixture.event, id: fixture.id, url,
     });
     const start = Date.now();
-    const res = await fetch(url, {
+    const res = await fetch(signed.url ?? url, {
       method: 'POST',
       headers: { ...signed.headers, ...headersFromFlags(flags) },
       body: signed.body,
@@ -244,7 +255,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
   if (cmd === 'chaos' || cmd === 'doctor') {
     const provider = positionals[1];
     const url = flag(flags, 'url');
-    const secret = flag(flags, 'secret');
+    const secret = resolveSecret(flags);
     if (!provider || !url || !secret) {
       throw new Error(`Usage: hookspec ${cmd} <provider> --url <url> --secret <key>`);
     }
@@ -305,7 +316,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
       throw new Error('Usage: hookspec replay <file-or-dir> --url <url> [--resign <provider> --secret <key>]');
     }
     const results = await replayFixtures({
-      targetPath, url, resignProvider: flag(flags, 'resign'), secret: flag(flags, 'secret'),
+      targetPath, url, resignProvider: flag(flags, 'resign'), secret: resolveSecret(flags),
     });
     for (const r of results) {
       console.log(`${r.ok ? 'OK  ' : 'FAIL'} HTTP ${r.statusCode} (${r.durationMs}ms) ${r.file}`);
