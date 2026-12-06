@@ -1,26 +1,36 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import { verifyNodeRequest } from 'hookspec';
+import http from 'node:http';
+import { createNodeWebhookHandler } from 'hookspec';
 
 /**
- * Node.js HTTP / Express raw-body webhook handler example.
- * Important: always pass the unmodified raw request bytes (Buffer or utf8 string),
- * never a re-serialized JSON.stringify(req.body).
+ * Node.js HTTP / Express / Fastify raw-body webhook handler example.
+ * `createNodeWebhookHandler` handles bounded raw-body reading (413), POST-only (405),
+ * constant-time signature verification (400), two-phase idempotency, and event routing.
  */
-export async function handleGitHubWebhook(
-  req: IncomingMessage,
-  res: ServerResponse,
-  rawBody: Buffer
-): Promise<void> {
-  const result = await verifyNodeRequest('github', req, rawBody, {
-    secret: process.env.GITHUB_WEBHOOK_SECRET ?? '',
-  });
+export const handleGitHubWebhook = createNodeWebhookHandler<{
+  ref?: string;
+  repository?: { full_name?: string };
+}>({
+  provider: 'github',
+  secret: process.env.GITHUB_WEBHOOK_SECRET ?? '',
+  idempotency: true,
+  on: {
+    push: async ({ payload }) => {
+      return Response.json({
+        ok: true,
+        repo: payload.repository?.full_name,
+        ref: payload.ref,
+      });
+    },
+    '*': async ({ eventName }) => Response.json({ ok: true, ignored: eventName }),
+  },
+});
 
-  if (!result.valid) {
-    res.writeHead(401, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: result.code }));
-    return;
-  }
-
-  res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ ok: true }));
+// Mount directly on node:http (or pass to Express/Fastify route before JSON body parsers):
+if (process.env.START_EXAMPLE_SERVER === '1') {
+  http
+    .createServer((req, res) => {
+      if (req.url === '/webhooks/github') return void handleGitHubWebhook(req, res);
+      res.writeHead(404).end();
+    })
+    .listen(3000, '127.0.0.1');
 }

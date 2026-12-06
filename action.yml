@@ -1,20 +1,31 @@
 name: 'hookspec Webhook Chaos Test'
-description: 'Run offline cryptographic webhook verification and chaos/idempotency checks against your endpoint in CI.'
+description: 'Run offline cryptographic webhook verification and chaos/idempotency checks against your endpoint(s) in CI.'
 author: '@seedfunded'
 branding:
   icon: 'shield'
   color: 'green'
 
 inputs:
+  config:
+    description: 'Optional path to hookspec.config.json to run multi-endpoint `hookspec test` mode instead of single-endpoint `chaos` mode'
+    required: false
+    default: ''
+  filter:
+    description: 'Optional endpoint filter (name, provider, or URL substring) used with `config` mode'
+    required: false
+    default: ''
   provider:
-    description: 'Webhook provider (stripe, github, shopify, slack, svix, clerk, resend, standard, polar, linear, twilio, discord, paddle, lemonsqueezy, vercel, gitlab)'
-    required: true
+    description: 'Webhook provider for single-endpoint mode (stripe, github, shopify, slack, svix, clerk, resend, standard, openai, supabase, polar, linear, twilio, discord, paddle, lemonsqueezy, vercel, gitlab)'
+    required: false
+    default: ''
   url:
-    description: 'Target webhook endpoint URL'
-    required: true
+    description: 'Target webhook endpoint URL for single-endpoint mode'
+    required: false
+    default: ''
   secret:
-    description: 'Webhook signing key'
-    required: true
+    description: 'Webhook signing key for single-endpoint mode'
+    required: false
+    default: ''
   event:
     description: 'Optional built-in event fixture name'
     required: false
@@ -35,20 +46,45 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Run hookspec chaos suite
+    - name: Run hookspec CI suite
       shell: bash
+      env:
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_FILTER: ${{ inputs.filter }}
+        INPUT_PROVIDER: ${{ inputs.provider }}
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_SECRET: ${{ inputs.secret }}
+        INPUT_EVENT: ${{ inputs.event }}
+        INPUT_SCENARIOS: ${{ inputs.scenarios }}
+        INPUT_MAX_LATENCY: ${{ inputs.max-latency }}
+        INPUT_JUNIT: ${{ inputs.junit }}
       run: |
-        ARGS=("chaos" "${{ inputs.provider }}" "--url" "${{ inputs.url }}" "--secret" "${{ inputs.secret }}")
-        if [ -n "${{ inputs.event }}" ]; then
-          ARGS+=("--event" "${{ inputs.event }}")
-        fi
-        if [ -n "${{ inputs.scenarios }}" ]; then
-          ARGS+=("--scenarios" "${{ inputs.scenarios }}")
-        fi
-        if [ -n "${{ inputs.max-latency }}" ]; then
-          ARGS+=("--max-latency" "${{ inputs.max-latency }}")
-        fi
-        if [ -n "${{ inputs.junit }}" ]; then
-          ARGS+=("--junit" "${{ inputs.junit }}")
+        set -euo pipefail
+        if [ -n "$INPUT_CONFIG" ]; then
+          ARGS=("test" "--config" "$INPUT_CONFIG")
+          if [ -n "$INPUT_FILTER" ]; then
+            ARGS+=("--filter" "$INPUT_FILTER")
+          fi
+          if [ -n "$INPUT_JUNIT" ]; then
+            ARGS+=("--junit" "$INPUT_JUNIT")
+          fi
+        else
+          if [ -z "$INPUT_PROVIDER" ] || [ -z "$INPUT_URL" ] || [ -z "$INPUT_SECRET" ]; then
+            echo "hookspec action error: provide either 'config' or ('provider', 'url', and 'secret')." >&2
+            exit 1
+          fi
+          ARGS=("chaos" "$INPUT_PROVIDER" "--url" "$INPUT_URL" "--secret" "$INPUT_SECRET")
+          if [ -n "$INPUT_EVENT" ]; then
+            ARGS+=("--event" "$INPUT_EVENT")
+          fi
+          if [ -n "$INPUT_SCENARIOS" ]; then
+            ARGS+=("--scenarios" "$INPUT_SCENARIOS")
+          fi
+          if [ -n "$INPUT_MAX_LATENCY" ]; then
+            ARGS+=("--max-latency" "$INPUT_MAX_LATENCY")
+          fi
+          if [ -n "$INPUT_JUNIT" ]; then
+            ARGS+=("--junit" "$INPUT_JUNIT")
+          fi
         fi
         npx hookspec@1 "${ARGS[@]}"

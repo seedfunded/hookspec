@@ -1,27 +1,24 @@
-import { verifyWebRequest } from 'hookspec';
+import { createWebhookHandler } from 'hookspec';
 
 /**
  * Drop-in Next.js App Router (or Hono / Cloudflare Workers) webhook handler.
- * Works on both Node.js and Edge runtimes with zero dependencies.
+ * Works on both Node.js and Edge runtimes with zero dependencies, secret rotation,
+ * declarative event routing, and two-phase lease idempotency.
  */
-export async function POST(request: Request): Promise<Response> {
-  const secrets = [
+export const POST = createWebhookHandler<{ id: string; type: string }>({
+  provider: 'stripe',
+  secret: [
     process.env.STRIPE_WEBHOOK_SECRET,
     process.env.STRIPE_WEBHOOK_SECRET_PREV,
-  ].filter((v): v is string => Boolean(v));
-
-  const result = await verifyWebRequest('stripe', request, {
-    secret: secrets,
-    toleranceSeconds: 300,
-  });
-
-  if (!result.valid) {
-    return Response.json(
-      { error: result.code, reason: result.reason },
-      { status: 400 }
-    );
-  }
-
-  const event = JSON.parse(result.rawBody) as { id: string; type: string };
-  return Response.json({ received: true, id: event.id, type: event.type });
-}
+  ].filter((v): v is string => Boolean(v)),
+  toleranceSeconds: 300,
+  idempotency: true,
+  on: {
+    'payment_intent.succeeded': async ({ payload }) => {
+      return Response.json({ received: true, id: payload.id, type: payload.type });
+    },
+    '*': async ({ eventName }) => {
+      return Response.json({ received: true, ignored: eventName });
+    },
+  },
+});
