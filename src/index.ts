@@ -119,9 +119,12 @@ export {
 } from './crypto.js';
 export type { TimestampCheckResult } from './crypto.js';
 export {
+  ALL_CHAOS_SCENARIOS,
+  DEFAULT_CHAOS_SCENARIOS,
   diagnoseChaosReport,
   formatChaosJUnitXml,
   formatChaosReport,
+  isValidChaosScenario,
   runChaosSuite,
   testWebhookHandler,
 } from './chaos/index.js';

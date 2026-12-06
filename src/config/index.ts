@@ -1,6 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { runChaosSuite, type ChaosScenario, type ChaosSuiteReport } from '../chaos/index.js';
+import {
+  ALL_CHAOS_SCENARIOS,
+  isValidChaosScenario,
+  runChaosSuite,
+  type ChaosScenario,
+  type ChaosSuiteReport,
+} from '../chaos/index.js';
+import { getProvider } from '../providers/index.js';
 import type { ProviderId } from '../types.js';
 
 export interface EndpointConfig {
@@ -60,8 +67,15 @@ export function loadHookspecConfig(
   if (!existsSync(fullPath)) {
     throw new Error(`Config file not found: ${fullPath}. Run "hookspec init" to generate one.`);
   }
-  const raw = JSON.parse(readFileSync(fullPath, 'utf8')) as HookspecConfig;
-  if (!Array.isArray(raw.endpoints) || raw.endpoints.length === 0) {
+  let raw: HookspecConfig;
+  try {
+    raw = JSON.parse(readFileSync(fullPath, 'utf8')) as HookspecConfig;
+  } catch (err) {
+    throw new Error(
+      `Invalid JSON in config file "${fullPath}": ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+  if (!raw || !Array.isArray(raw.endpoints) || raw.endpoints.length === 0) {
     throw new Error(`Config file "${fullPath}" must define a non-empty "endpoints" array.`);
   }
 
@@ -69,6 +83,19 @@ export function loadHookspecConfig(
     endpoints: raw.endpoints.map((ep, idx) => {
       if (!ep.provider || !ep.url || !ep.secret) {
         throw new Error(`Endpoint #${idx + 1} in "${fullPath}" requires provider, url, and secret.`);
+      }
+      // Fail fast on unknown provider IDs or unknown chaos scenario names
+      getProvider(ep.provider);
+      if (ep.scenarios !== undefined) {
+        if (!Array.isArray(ep.scenarios) || ep.scenarios.length === 0) {
+          throw new Error(`Endpoint #${idx + 1} in "${fullPath}" has an empty or invalid "scenarios" array.`);
+        }
+        const unknown = ep.scenarios.filter((s) => !isValidChaosScenario(s));
+        if (unknown.length > 0) {
+          throw new Error(
+            `Endpoint #${idx + 1} in "${fullPath}" has unknown scenario(s): ${unknown.join(', ')}. Valid scenarios: ${ALL_CHAOS_SCENARIOS.join(', ')}.`
+          );
+        }
       }
       const headers: Record<string, string> | undefined = ep.headers
         ? Object.fromEntries(

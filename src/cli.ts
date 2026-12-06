@@ -243,6 +243,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
     const res = await fetch(signed.url ?? url, {
       method: 'POST',
       headers: { ...signed.headers, ...headersFromFlags(flags) },
+      redirect: 'manual',
       body: signed.body,
     });
     const text = await res.text();

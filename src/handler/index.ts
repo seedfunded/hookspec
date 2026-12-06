@@ -6,7 +6,7 @@ import {
   verifyNodeRequest,
   verifyWebRequest,
 } from '../adapters/index.js';
-import { createIdempotencyGuard, type IdempotencyStore } from '../idempotency/index.js';
+import { createIdempotencyGuard, type IdempotencyGuard, type IdempotencyStore } from '../idempotency/index.js';
 import type { ProviderId, VerifyResult } from '../types.js';
 
 export interface WebhookHandlerContext<TBody = unknown> {
@@ -42,6 +42,11 @@ export interface CreateWebhookHandlerOptions<TBody = unknown> {
   onEvent?: WebhookEventCallback<TBody>;
   /** Optional hook for logging verification failures server-side without leaking details to callers. */
   onRejected?: (result: VerifyResult, request: Request) => Promise<void> | void;
+  /** Optional error handler when a route callback throws (after releasing any idempotency lease). */
+  onError?: (
+    error: unknown,
+    ctx: WebhookHandlerContext<TBody>
+  ) => Promise<Response | void> | Response | void;
 }
 
 export function extractEventName(headers: Headers, payload: unknown): string | undefined {
@@ -82,6 +87,15 @@ function defaultIdempotencyKey(ctx: WebhookHandlerContext<unknown>): string | un
     const obj = ctx.payload as Record<string, unknown>;
     if (typeof obj.id === 'string' && obj.id.length > 0) return obj.id;
     if (typeof obj.event_id === 'string' && obj.event_id.length > 0) return obj.event_id;
+    if (typeof obj.MessageSid === 'string' && obj.MessageSid.length > 0) return obj.MessageSid;
+    if (typeof obj.SmsSid === 'string' && obj.SmsSid.length > 0) return obj.SmsSid;
+    if (typeof obj.CallSid === 'string' && obj.CallSid.length > 0) return obj.CallSid;
+    if (obj.meta && typeof obj.meta === 'object') {
+      const meta = obj.meta as Record<string, unknown>;
+      if (typeof meta.webhook_id === 'string' && meta.webhook_id.length > 0) {
+        return meta.webhook_id;
+      }
+    }
   }
   return undefined;
 }
@@ -98,7 +112,7 @@ function parseWebhookPayload<TBody>(rawBody: string, contentType: string): TBody
 }
 
 function resolveCallback<TBody>(
-  options: CreateWebhookHandlerOptions<TBody>,
+  options: Pick<CreateWebhookHandlerOptions<TBody>, 'on' | 'onEvent'>,
   eventName?: string
 ): WebhookEventCallback<TBody> | undefined {
   if (options.on) {
@@ -110,6 +124,78 @@ function resolveCallback<TBody>(
     }
   }
   return options.onEvent;
+}
+
+interface SharedDispatchOptions<TBody> {
+  getEventName?: CreateWebhookHandlerOptions<TBody>['getEventName'];
+  getIdempotencyKey?: CreateWebhookHandlerOptions<TBody>['getIdempotencyKey'];
+  on?: CreateWebhookHandlerOptions<TBody>['on'];
+  onEvent?: CreateWebhookHandlerOptions<TBody>['onEvent'];
+  onError?: CreateWebhookHandlerOptions<TBody>['onError'];
+}
+
+async function dispatchVerifiedWebhook<TBody>(
+  options: SharedDispatchOptions<TBody>,
+  guard: IdempotencyGuard | null,
+  headers: Headers,
+  rawBody: string,
+  verification: VerifyResult,
+  catchUnhandledErrors: boolean
+): Promise<Response> {
+  const payload = parseWebhookPayload<TBody>(rawBody, headers.get('content-type') ?? '');
+  const eventName = options.getEventName
+    ? options.getEventName({ headers, payload })
+    : extractEventName(headers, payload);
+
+  const ctx: WebhookHandlerContext<TBody> = {
+    provider: verification.provider,
+    eventName,
+    rawBody,
+    payload,
+    headers,
+    verification,
+  };
+
+  const callback = resolveCallback(options, eventName);
+  const execute = async (): Promise<Response> => {
+    const response = callback ? await callback(ctx) : undefined;
+    return response ?? Response.json({ received: true }, { status: 200 });
+  };
+
+  try {
+    if (guard) {
+      const key = options.getIdempotencyKey
+        ? options.getIdempotencyKey(ctx)
+        : defaultIdempotencyKey(ctx);
+      if (key) {
+        const outcome = await guard.run(key, execute);
+        if (outcome.duplicate) {
+          return Response.json({ received: true, duplicate: true }, { status: 200 });
+        }
+        return outcome.value;
+      }
+    }
+    return await execute();
+  } catch (err) {
+    if (options.onError) {
+      const custom = await options.onError(err, ctx);
+      if (custom) return custom;
+      return Response.json({ error: 'INTERNAL_ERROR' }, { status: 500 });
+    }
+    if (catchUnhandledErrors) {
+      return Response.json({ error: 'INTERNAL_ERROR' }, { status: 500 });
+    }
+    throw err;
+  }
+}
+
+function reconstructNodeUrl(req: IncomingMessage): string | undefined {
+  const host = req.headers.host;
+  if (!host || !req.url) return undefined;
+  const rawProto = req.headers['x-forwarded-proto'];
+  const protoStr = Array.isArray(rawProto) ? rawProto[0] : rawProto;
+  const proto = protoStr?.split(',')[0]?.trim().toLowerCase() === 'https' ? 'https' : 'http';
+  return `${proto}://${host}${req.url}`;
 }
 
 /**
@@ -151,41 +237,14 @@ export function createWebhookHandler<TBody = unknown>(
       );
     }
 
-    const contentType = request.headers.get('content-type') ?? '';
-    const payload = parseWebhookPayload<TBody>(verified.rawBody, contentType);
-    const eventName = options.getEventName
-      ? options.getEventName({ headers: request.headers, payload })
-      : extractEventName(request.headers, payload);
-
-    const ctx: WebhookHandlerContext<TBody> = {
-      provider: verified.provider,
-      eventName,
-      rawBody: verified.rawBody,
-      payload,
-      headers: request.headers,
-      verification: verified,
-    };
-
-    const callback = resolveCallback(options, eventName);
-    const execute = async (): Promise<Response> => {
-      const response = callback ? await callback(ctx) : undefined;
-      return response ?? Response.json({ received: true }, { status: 200 });
-    };
-
-    if (guard) {
-      const key = options.getIdempotencyKey
-        ? options.getIdempotencyKey(ctx)
-        : defaultIdempotencyKey(ctx);
-      if (key) {
-        const outcome = await guard.run(key, execute);
-        if (outcome.duplicate) {
-          return Response.json({ received: true, duplicate: true }, { status: 200 });
-        }
-        return outcome.value;
-      }
-    }
-
-    return execute();
+    return dispatchVerifiedWebhook(
+      options,
+      guard,
+      request.headers,
+      verified.rawBody,
+      verified,
+      false
+    );
   };
 }
 
@@ -200,7 +259,7 @@ export type CreateNodeWebhookHandlerOptions<TBody = unknown> = Omit<
  * Creates a zero-dependency Node.js `(req: IncomingMessage, res: ServerResponse) => Promise<void>`
  * webhook handler for `node:http`, Express, Fastify, and Koa. Handles bounded raw-body reading,
  * 405 Method Not Allowed, 413 Payload Too Large, signature verification, two-phase idempotency,
- * and declarative `on` event routing automatically.
+ * safe 500 error fallback, and declarative `on` event routing automatically.
  */
 export function createNodeWebhookHandler<TBody = unknown>(
   options: CreateNodeWebhookHandlerOptions<TBody>
@@ -218,6 +277,16 @@ export function createNodeWebhookHandler<TBody = unknown>(
       res.writeHead(405, { 'Content-Type': 'application/json', Allow: 'POST' });
       res.end(JSON.stringify({ error: 'METHOD_NOT_ALLOWED' }));
       return;
+    }
+
+    const contentLengthHeader = req.headers['content-length'];
+    if (contentLengthHeader !== undefined) {
+      const declared = Number(Array.isArray(contentLengthHeader) ? contentLengthHeader[0] : contentLengthHeader);
+      if (Number.isFinite(declared) && declared > maxBodyBytes) {
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE' }));
+        return;
+      }
     }
 
     let rawBuffer: Buffer;
@@ -238,7 +307,11 @@ export function createNodeWebhookHandler<TBody = unknown>(
         res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE' }));
         return;
       }
-      throw err;
+      if (!res.headersSent) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'BODY_READ_ERROR' }));
+      }
+      return;
     }
 
     if (rawBuffer.byteLength > maxBodyBytes) {
@@ -247,10 +320,11 @@ export function createNodeWebhookHandler<TBody = unknown>(
       return;
     }
 
+    const effectiveUrl = options.url ?? reconstructNodeUrl(req);
     const verified = await verifyNodeRequest(options.provider, req, rawBuffer, {
       secret: options.secret,
       toleranceSeconds: options.toleranceSeconds,
-      url: options.url,
+      url: effectiveUrl,
       maxBodyBytes,
     });
 
@@ -270,49 +344,22 @@ export function createNodeWebhookHandler<TBody = unknown>(
       webHeaders.set(k, Array.isArray(v) ? v.join(', ') : v);
     }
 
-    const rawBody = rawBuffer.toString('utf8');
-    const payload = parseWebhookPayload<TBody>(rawBody, webHeaders.get('content-type') ?? '');
-    const eventName = options.getEventName
-      ? options.getEventName({ headers: webHeaders, payload })
-      : extractEventName(webHeaders, payload);
+    const finalResponse = await dispatchVerifiedWebhook(
+      options,
+      guard,
+      webHeaders,
+      rawBuffer.toString('utf8'),
+      verified,
+      true
+    );
 
-    const ctx: WebhookHandlerContext<TBody> = {
-      provider: verified.provider,
-      eventName,
-      rawBody,
-      payload,
-      headers: webHeaders,
-      verification: verified,
-    };
-
-    const callback = resolveCallback(options as CreateWebhookHandlerOptions<TBody>, eventName);
-    const execute = async (): Promise<Response> => {
-      const response = callback ? await callback(ctx) : undefined;
-      return response ?? Response.json({ received: true }, { status: 200 });
-    };
-
-    let finalResponse: Response;
-    if (guard) {
-      const key = options.getIdempotencyKey
-        ? options.getIdempotencyKey(ctx)
-        : defaultIdempotencyKey(ctx);
-      if (key) {
-        const outcome = await guard.run(key, execute);
-        finalResponse = outcome.duplicate
-          ? Response.json({ received: true, duplicate: true }, { status: 200 })
-          : outcome.value;
-      } else {
-        finalResponse = await execute();
-      }
-    } else {
-      finalResponse = await execute();
+    if (!res.headersSent) {
+      const outHeaders: Record<string, string> = {};
+      finalResponse.headers.forEach((v, k) => {
+        outHeaders[k] = v;
+      });
+      res.writeHead(finalResponse.status, outHeaders);
+      res.end(await finalResponse.text());
     }
-
-    const outHeaders: Record<string, string> = {};
-    finalResponse.headers.forEach((v, k) => {
-      outHeaders[k] = v;
-    });
-    res.writeHead(finalResponse.status, outHeaders);
-    res.end(await finalResponse.text());
   };
 }

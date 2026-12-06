@@ -29,6 +29,17 @@ export const DEFAULT_CHAOS_SCENARIOS: readonly ChaosScenario[] = [
   'out-of-order',
 ];
 
+export const ALL_CHAOS_SCENARIOS: readonly ChaosScenario[] = [
+  ...DEFAULT_CHAOS_SCENARIOS,
+  'retry-backoff',
+];
+
+const VALID_SCENARIO_SET = new Set<string>(ALL_CHAOS_SCENARIOS);
+
+export function isValidChaosScenario(name: string): name is ChaosScenario {
+  return VALID_SCENARIO_SET.has(name);
+}
+
 export interface ChaosConfig {
   provider: ProviderId | string;
   url: string;
@@ -132,6 +143,12 @@ export async function runChaosSuite(config: ChaosConfig): Promise<ChaosSuiteRepo
   const expiredAge = config.expiredAgeSeconds ?? 3600;
   const concurrency = Math.max(2, config.concurrency ?? 3);
   const scenarios = config.scenarios ?? [...DEFAULT_CHAOS_SCENARIOS];
+  const unknownScenarios = scenarios.filter((s) => !isValidChaosScenario(s));
+  if (unknownScenarios.length > 0) {
+    throw new Error(
+      `Unknown chaos scenario(s): ${unknownScenarios.join(', ')}. Valid scenarios: ${ALL_CHAOS_SCENARIOS.join(', ')}.`
+    );
+  }
   const suiteStart = Date.now();
   const results: ChaosScenarioResult[] = [];
 

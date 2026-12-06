@@ -215,6 +215,7 @@ export async function replayFixtures(options: ReplayOptions): Promise<ReplayItem
     const res = await fetchFn(targetUrl, {
       method: recorded.method || 'POST',
       headers,
+      redirect: 'manual',
       body: bodyToSend,
     });
     await res.text();
